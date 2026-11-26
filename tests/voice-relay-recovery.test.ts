@@ -7,6 +7,10 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import WebSocket, { WebSocketServer } from "ws";
+import { signRelayTicket } from "../src/lib/session-token";
+
+const TEST_TOKEN_SECRET = "relay-recovery-test-secret-0123456789abcdef";
+const testRelayTicket = () => signRelayTicket("u:test-user", Date.now(), Buffer.from(TEST_TOKEN_SECRET, "utf8"));
 
 const prefix = "I start by understanding the problem and defining success. I discuss requirements with the team and measure scalability before selecting the architecture.";
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -81,7 +85,7 @@ test("relay rejects So-to-Han noise during playback but accepts a final short re
   const port = await freePort();
   const child = spawn(process.execPath, ["--import", "tsx", "--require", "./tests/fixtures/asr-recovery-mock.cjs", "server/voice-relay.ts"], {
     env: { PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR,
-      NODE_ENV: "test", AURAL_ENV_FILE: envFile, VOICE_RELAY_PORT: String(port), VOICE_RELAY_HOST: "127.0.0.1",
+      NODE_ENV: "test", SESSION_TOKEN_SECRET: TEST_TOKEN_SECRET, AURAL_ENV_FILE: envFile, VOICE_RELAY_PORT: String(port), VOICE_RELAY_HOST: "127.0.0.1",
       VOICE_ASR_PROVIDER: "qwen-audio", QWEN_ASR_API_KEY: "local-test-placeholder", DOUBAO_APP_ID: "local-test", DOUBAO_ACCESS_TOKEN: "local-test-placeholder", ASR_TEST_FAULT: "fragments" },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -97,7 +101,7 @@ test("relay rejects So-to-Han noise during playback but accepts a final short re
   try {
     ws = await connectRelay(port, () => child.exitCode !== null || child.signalCode !== null, () => logs);
     ws.on("message", (data, binary) => { if (!binary) events.push(JSON.parse(data.toString())); });
-    ws.send(JSON.stringify({ type: "init", context: { title: "English interview", language: "English", aiName: "Aural",
+    ws.send(JSON.stringify({ type: "init", ticket: testRelayTicket(), context: { title: "English interview", language: "English", aiName: "Aural",
       questions: [{ text: "Can you explain your project?", type: "OPEN_ENDED", order: 0 }] } }));
     // Leave playback unacknowledged to exercise ASR-driven interruption.
     await until(() => events.some(event => event.type === "tts_ended"));
@@ -132,7 +136,7 @@ for (const fault of ["stuck", "disconnect"]) {
     const child = spawn(process.execPath, ["--import", "tsx", "--require", "./tests/fixtures/asr-recovery-mock.cjs", "server/voice-relay.ts"], {
       env: {
         PATH: process.env.PATH, HOME: process.env.HOME, TMPDIR: process.env.TMPDIR,
-        NODE_ENV: "test", AURAL_ENV_FILE: envFile, VOICE_RELAY_PORT: String(port),
+        NODE_ENV: "test", SESSION_TOKEN_SECRET: TEST_TOKEN_SECRET, AURAL_ENV_FILE: envFile, VOICE_RELAY_PORT: String(port),
         VOICE_RELAY_HOST: "127.0.0.1", VOICE_ASR_PROVIDER: "qwen-audio",
         QWEN_ASR_API_KEY: "local-test-placeholder", DOUBAO_APP_ID: "local-test",
         DOUBAO_ACCESS_TOKEN: "local-test-placeholder", ASR_TEST_FAULT: fault,
@@ -152,7 +156,7 @@ for (const fault of ["stuck", "disconnect"]) {
         events.push(event);
         if (event.type === "tts_ended") ws!.send(JSON.stringify({ type: "playback_ended", utteranceId: event.utteranceId }));
       });
-      ws.send(JSON.stringify({ type: "init", context: {
+      ws.send(JSON.stringify({ type: "init", ticket: testRelayTicket(), context: {
         title: "Offline ASR recovery regression", aiName: "Aural", language: "English", followUpDepth: "deep",
         questions: [{ text: "How do you design scalable systems?", type: "OPEN_ENDED", order: 0 }],
       } }));

@@ -5,6 +5,9 @@ import { getProvider, REPORT_MODEL } from "@/lib/ai/registry";
 import { createLogger } from "@/lib/logger";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { NextResponse } from "next/server";
+import { publicRateLimit } from "@/lib/public-rate-limit";
+import { getRouteUser } from "@/server/route-user";
+import { sessionAccessError } from "@/server/session-access";
 import {
   handleVoiceSave,
   type ActivitySegment,
@@ -103,8 +106,34 @@ const voiceSaveOps: VoiceSaveOps = {
  * Save voice interview messages, optionally complete the session,
  * and fire-and-forget an AI summary/analysis so the interviewee isn't blocked.
  */
+const MAX_MESSAGES_PER_SAVE = 200;
+const MAX_MESSAGE_CHARS = 8000;
+
 export async function POST(req: Request) {
-  const payload = (await req.json()) as VoiceSavePayload;
+  const limited = publicRateLimit(req, "voice-save", 120);
+  if (limited) return limited;
+
+  const payload = (await req.json().catch(() => null)) as VoiceSavePayload | null;
+  if (!payload || typeof payload !== "object") {
+    return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+  }
+  const denied = await sessionAccessError(payload.sessionId, await getRouteUser());
+  if (denied) return denied;
+
+  if (Array.isArray(payload.messages)) {
+    if (payload.messages.length > MAX_MESSAGES_PER_SAVE) {
+      return NextResponse.json({ error: "Too many messages in one save" }, { status: 413 });
+    }
+    payload.messages = payload.messages
+      .filter((m) => m && typeof m.content === "string")
+      .map((m) => ({
+        ...m,
+        // Participants may only write their own turns and the interviewer's spoken turns.
+        role: m.role === "ASSISTANT" || m.role === "assistant" ? m.role : "USER",
+        content: m.content.slice(0, MAX_MESSAGE_CHARS),
+      }));
+  }
+
   const result = await handleVoiceSave(payload, voiceSaveOps);
   return NextResponse.json(result.body, { status: result.status });
 }

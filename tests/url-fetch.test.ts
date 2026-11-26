@@ -42,6 +42,7 @@ test("URL fetch retries Cloudflare 403 responses through the reader", async () =
   };
 
   const result = await fetchUrlWithReaderFallback(TEST_URL, {
+    resolveHost: async () => ["93.184.216.34"],
     fetchImpl: fetchImpl as typeof fetch,
     readerApiKey: "",
   });
@@ -67,6 +68,7 @@ test("URL fetch keeps successful direct responses", async () => {
   };
 
   const result = await fetchUrlWithReaderFallback(TEST_URL, {
+    resolveHost: async () => ["93.184.216.34"],
     fetchImpl: fetchImpl as typeof fetch,
     readerApiKey: "",
   });

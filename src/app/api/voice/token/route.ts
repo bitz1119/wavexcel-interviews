@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { getRouteUser } from "@/server/route-user";
+import { sessionAccessError } from "@/server/session-access";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { createLogger } from "@/lib/logger";
 
@@ -9,7 +11,9 @@ const log = createLogger("api/voice/token");
  * Validate the interview exists and return session metadata.
  */
 export async function POST(req: Request) {
-  const { interviewId, sessionId } = await req.json();
+  const { interviewId, sessionId } = await req.json().catch(() => ({}));
+  const denied = await sessionAccessError(sessionId, await getRouteUser());
+  if (denied) return denied;
 
   try {
     const { data: interview } = await supabaseAdmin

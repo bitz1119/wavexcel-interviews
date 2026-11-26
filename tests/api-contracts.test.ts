@@ -26,8 +26,15 @@ test("REST feature contracts: authorization, ownership, previews, completion and
     let data: unknown;
     if (path.includes("/auth/v1/admin/users/")) return Response.json(userMissing ? { message: "missing" } : { id: owner, email: "owner@example.com" }, { status: userMissing ? 404 : 200 });
     if (path.endsWith("/api_keys")) data = { userId: owner, isActive: true };
-    else if (path.endsWith("/organization_members")) data = { workspaceId: "org", role };
-    else if (path.endsWith("/projects")) data = [{ id: "project" }];
+    else if (path.endsWith("/organization_members")) {
+      // .single()/.maybeSingle() ask PostgREST for one object; list queries get an array.
+      const single = new Headers(init?.headers).get("accept")?.includes("vnd.pgrst.object") ?? false;
+      data = single ? { workspaceId: "org", role } : [{ workspaceId: "org", role }];
+    }
+    else if (path.endsWith("/projects")) {
+      const single = new Headers(init?.headers).get("accept")?.includes("vnd.pgrst.object") ?? false;
+      data = single ? { id: "project", organizationId: "org" } : [{ id: "project", organizationId: "org" }];
+    }
     else if (path.endsWith("/project_members")) data = null;
     else if (path.endsWith("/interviews")) data = { id: "interview", projectId: outside ? "outside" : "project" };
     else if (path.endsWith("/questions")) {

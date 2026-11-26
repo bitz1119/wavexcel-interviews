@@ -7,16 +7,23 @@ import {
 import { createLogger } from "@/lib/logger";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { NextResponse } from "next/server";
+import { publicRateLimit } from "@/lib/public-rate-limit";
+import { getRouteUser } from "@/server/route-user";
+import { sessionAccessError } from "@/server/session-access";
 
 const log = createLogger("api/session/complete");
 
 export async function POST(req: Request) {
+  const limited = publicRateLimit(req, "session-complete", 30);
+  if (limited) return limited;
   try {
     const body = await req.json().catch(() => null);
     const sessionId = body?.sessionId;
     if (!sessionId) {
       return NextResponse.json({ error: "Missing sessionId" }, { status: 400 });
     }
+    const denied = await sessionAccessError(sessionId, await getRouteUser());
+    if (denied) return denied;
 
     const { data: session } = await supabaseAdmin
       .from("sessions")

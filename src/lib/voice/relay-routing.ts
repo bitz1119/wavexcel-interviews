@@ -48,6 +48,10 @@ interface RelayConnectorOptions<TJsonMessage extends Record<string, unknown>> {
   targets: RelayTarget[];
   buildInitMessage: () => unknown;
   createSocket?: (url: string) => RelaySocketLike;
+  /** Returns a relay ticket to attach to the init message. Defaults to fetching /api/voice/ticket in the browser. */
+  getTicket?: () => Promise<string | null>;
+  /** Interview session the ticket is for; the relay then uses the server-loaded interview context. */
+  ticketSessionId?: string;
   readyTimeoutMs?: number;
   reconnectAttempts?: number;
   reconnectDelayMs?: number;
@@ -236,10 +240,29 @@ function normalizeBinaryData(data: unknown): ArrayBuffer | null {
   return null;
 }
 
+/** Asks the app for a short-lived relay ticket (see /api/voice/ticket). */
+export async function fetchRelayTicket(sessionId?: string): Promise<string | null> {
+  if (typeof window === "undefined" || typeof fetch !== "function") return null;
+  try {
+    const res = await fetch("/api/voice/ticket", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(sessionId ? { sessionId } : {}),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { ticket?: unknown };
+    return typeof data.ticket === "string" ? data.ticket : null;
+  } catch {
+    return null;
+  }
+}
+
 export class RelayConnector<TJsonMessage extends Record<string, unknown>> {
   private readonly targets: RelayTarget[];
   private readonly buildInitMessage: () => unknown;
   private readonly createSocket: (url: string) => RelaySocketLike;
+  private readonly getTicket: () => Promise<string | null>;
   private readonly readyTimeoutMs: number;
   private readonly reconnectAttempts: number;
   private readonly reconnectDelayMs: number;
@@ -265,6 +288,9 @@ export class RelayConnector<TJsonMessage extends Record<string, unknown>> {
     this.createSocket =
       options.createSocket ||
       ((url: string) => new WebSocket(url) as unknown as RelaySocketLike);
+    this.getTicket =
+      options.getTicket ??
+      (options.createSocket ? async () => null : () => fetchRelayTicket(options.ticketSessionId));
     this.readyTimeoutMs = options.readyTimeoutMs ?? 10_000;
     this.reconnectAttempts = options.reconnectAttempts ?? 2;
     this.reconnectDelayMs = options.reconnectDelayMs ?? 1500;
@@ -455,9 +481,14 @@ export class RelayConnector<TJsonMessage extends Record<string, unknown>> {
 
       const clear = () => clearTimeout(timer);
 
-      socket.onopen = () => {
+      socket.onopen = async () => {
         if (this.destroyed || attemptId !== this.attemptSerial) return;
-        socket.send(JSON.stringify(this.buildInitMessage()));
+        const ticket = await this.getTicket();
+        if (this.destroyed || attemptId !== this.attemptSerial) return;
+        const init = this.buildInitMessage();
+        socket.send(JSON.stringify(
+          ticket && init && typeof init === "object" ? { ...(init as Record<string, unknown>), ticket } : init,
+        ));
       };
 
       socket.onmessage = (event) => {

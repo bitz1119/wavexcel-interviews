@@ -1,6 +1,9 @@
 import { isAbortError } from "@/lib/abort-error";
 import { createLogger } from "@/lib/logger";
 import { NextResponse } from "next/server";
+import { publicRateLimit } from "@/lib/public-rate-limit";
+import { getRouteUser } from "@/server/route-user";
+import { participantSessionIds } from "@/server/session-access";
 import {
     detectTtsSourceEncoding,
     isTtsAuthConfigured,
@@ -129,7 +132,18 @@ function toArrayBuffer(input: Uint8Array): ArrayBuffer {
  * Seed TTS 2.0 mic-test synthesis. Returns WAV by default (browser-safe). Use
  * `?format=pcm_f32le` only if the client decodes raw PCM itself.
  */
+const MAX_TTS_CHARS = 2000;
+
 export async function POST(req: Request) {
+  const limited = publicRateLimit(req, "tts", 40);
+  if (limited) return limited;
+
+  // Signed-in users (practice coaching) or students holding a valid interview session cookie.
+  const user = await getRouteUser();
+  if (!user && (await participantSessionIds()).length === 0) {
+    return NextResponse.json({ error: "Not authorized" }, { status: 401 });
+  }
+
   let body: { text?: unknown; language?: unknown };
   try {
     body = await req.json();
@@ -142,6 +156,9 @@ export async function POST(req: Request) {
 
   if (!rawText) {
     return NextResponse.json({ error: "Missing text" }, { status: 400 });
+  }
+  if (rawText.length > MAX_TTS_CHARS) {
+    return NextResponse.json({ error: "Text too long" }, { status: 413 });
   }
 
   if (

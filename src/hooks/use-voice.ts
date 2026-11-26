@@ -656,6 +656,8 @@ export function useVoice({
 
       const connector = new RelayConnector<Record<string, unknown>>({
         targets,
+        // Preview tours have no real session; staff previews use a user ticket instead.
+        ticketSessionId: sessionId && sessionId !== "__preview__" ? sessionId : undefined,
         binaryType: "arraybuffer",
         reconnectAttempts: 2,
         reconnectDelayMs: 1500,

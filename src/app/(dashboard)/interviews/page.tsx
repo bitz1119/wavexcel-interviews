@@ -76,6 +76,7 @@ import {
   Briefcase,
   Clock,
   Code2,
+  GraduationCap,
   MessageSquare,
   Sparkles,
   type LucideIcon,
@@ -758,11 +759,34 @@ export default function InterviewsPage() {
                 {t("dashboard.noInterviews")}
               </h3>
               <p className="text-sm text-muted-foreground mt-1">
-                Pick a template to get started instantly, or create from scratch.
+                Start from the Subject Library, pick a template, or create from scratch.
               </p>
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              <Link
+                href="/subjects"
+                className={cn(
+                  "group relative flex flex-col items-start gap-3 rounded-lg border border-primary/40 bg-primary/5 p-5 text-left transition-all hover:border-primary hover:shadow-md sm:col-span-2 lg:col-span-3",
+                  creatingTemplateId && "pointer-events-none opacity-50",
+                )}
+              >
+                <div className="flex w-full items-center gap-3">
+                  <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+                    <GraduationCap className="h-5 w-5" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <h4 className="font-semibold leading-tight">
+                      Create a subject mock interview
+                    </h4>
+                    <p className="text-[13px] text-muted-foreground">
+                      Pick subjects like DBMS, Thermodynamics or Marketing, choose a level, and get a ready-to-share AI interview for your students.
+                    </p>
+                  </div>
+                  <ChevronRight className="h-4 w-4 shrink-0 text-primary transition-transform group-hover:translate-x-0.5" />
+                </div>
+              </Link>
+
               {INTERVIEW_TEMPLATES.map((tpl) => {
                 const Icon = TEMPLATE_ICONS[tpl.icon] ?? FileText;
                 const isCreating = creatingTemplateId === tpl.id;

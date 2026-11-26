@@ -156,6 +156,7 @@ export function Header({ sidebarToggle }: { sidebarToggle?: React.ReactNode }) {
   const { t } = useAppLocale();
   const SEGMENT_LABELS: Record<string, string> = {
     dashboard: t("header.dashboard"),
+    subjects: t("header.subjects"),
     interviews: t("header.interviews"),
     new: t("header.newInterview"),
     edit: t("header.content"),

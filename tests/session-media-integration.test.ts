@@ -39,6 +39,7 @@ test("real media routers merge checkpoints, preserve finals, recover storage and
     }
     if (path.endsWith("/messages")) return Response.json({ timestamp: row.startedAt });
     if (path.endsWith("/organization_members")) return Response.json(allowed ? { role: "OWNER" } : null);
+    if (path.endsWith("/projects")) return Response.json({ organizationId: "org" });
     if (path.endsWith("/project_members")) return new Response(null, { status: 200, headers: { "content-range": "*/0" } });
     throw new Error(`Unexpected request ${path}`);
   };
@@ -46,7 +47,8 @@ test("real media routers merge checkpoints, preserve finals, recover storage and
     const { sessionRouter } = await import("../src/server/routers/session");
     const { analysisRouter } = await import("../src/server/routers/analysis");
     const supabase = createClient(process.env.SUPABASE_URL!, "test-key");
-    const ctx = { supabase, user: { id: "user" } as User };
+    // The student's browser holds the signed participant cookie for "session".
+    const ctx = { supabase, user: { id: "user" } as User, participantSessionIds: ["session"] };
     const caller = sessionRouter.createCaller(ctx);
     const analysis = analysisRouter.createCaller(ctx);
     await t.test("empty and later checkpoints do not erase previous captures", async () => {
