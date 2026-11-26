@@ -165,9 +165,9 @@ function SidebarLink({
         });
       }}
       className={cn(
-        "flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition-colors",
+        "flex items-center gap-3 rounded-full px-3 py-2 text-sm font-medium transition-colors",
         active
-          ? "bg-primary/10 text-primary"
+          ? "bg-primary/10 text-primary dark:bg-primary/15 dark:text-[hsl(var(--lavender))] dark:shadow-[inset_0_0_0_1px_hsl(var(--primary)/0.35),0_0_14px_0_hsl(var(--glow)/0.2)]"
           : "text-muted-foreground hover:bg-muted hover:text-foreground",
       )}
     >
@@ -235,7 +235,7 @@ export function Sidebar({
   return (
     <aside
       className={cn(
-        "flex flex-col border-r bg-background transition-all duration-200",
+        "flex flex-col border-r bg-background transition-all duration-200 dark:border-foreground/10 dark:bg-[hsl(235_70%_6%/0.85)] dark:backdrop-blur-xl",
         collapsed ? "w-16" : "w-52",
       )}
     >
@@ -244,9 +244,7 @@ export function Sidebar({
         <Link href="/organizations" className="flex items-center gap-1">
           <AuralLogo size={28} className="shrink-0" />
           {!collapsed && (
-            <span className="font-heading text-base font-bold tracking-[2px]">
-              WAVEXCEL
-            </span>
+            <span className="font-heading text-[17px] font-semibold tracking-tight">Wave<span className="text-primary">X</span>cel</span>
           )}
         </Link>
       </div>

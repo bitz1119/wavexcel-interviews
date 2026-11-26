@@ -1,7 +1,7 @@
 import { Providers } from "@/components/providers";
 import { Toaster } from "@/components/ui/toaster";
 import type { Metadata, Viewport } from "next";
-import { Inter, Space_Grotesk } from "next/font/google";
+import { Plus_Jakarta_Sans, Poppins } from "next/font/google";
 import "./globals.css";
 
 export const viewport: Viewport = {
@@ -9,15 +9,17 @@ export const viewport: Viewport = {
   initialScale: 1,
 };
 
-const inter = Inter({
+// wavexcel.in typography: Plus Jakarta Sans for body text, Poppins for headings and buttons.
+const jakarta = Plus_Jakarta_Sans({
   subsets: ["latin"],
   display: "swap",
   variable: "--font-body",
   fallback: ["system-ui", "-apple-system", "BlinkMacSystemFont", "Segoe UI", "sans-serif"],
 });
 
-const spaceGrotesk = Space_Grotesk({
+const poppins = Poppins({
   subsets: ["latin"],
+  weight: ["400", "500", "600", "700"],
   display: "swap",
   variable: "--font-heading",
 });
@@ -85,8 +87,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" suppressHydrationWarning className={`${inter.variable} ${spaceGrotesk.variable}`}>
-      <body className={inter.className}>
+    <html lang="en" suppressHydrationWarning className={`${jakarta.variable} ${poppins.variable}`}>
+      <body className={jakarta.className}>
         <Providers>
           {children}
           <Toaster />

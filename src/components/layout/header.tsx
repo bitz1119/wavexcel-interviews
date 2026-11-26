@@ -248,7 +248,7 @@ export function Header({ sidebarToggle }: { sidebarToggle?: React.ReactNode }) {
   }
 
   return (
-    <header className="flex h-14 items-center border-b bg-background px-4">
+    <header className="flex h-14 items-center border-b bg-background px-4 dark:border-foreground/10 dark:bg-transparent dark:backdrop-blur-xl">
       <div className="flex items-center gap-1">
         {sidebarToggle}
 

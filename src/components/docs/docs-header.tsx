@@ -17,9 +17,7 @@ export function DocsHeader() {
             size={30}
             className="transition-transform duration-300 group-hover:scale-110"
           />
-          <span className="font-heading text-base font-bold tracking-[1.5px] text-mk-text">
-            WAVEXCEL
-          </span>
+          <span className="font-heading text-[17px] font-semibold tracking-tight">Wave<span className="text-primary">X</span>cel</span>
         </Link>
 
         <div className="flex-1 max-w-lg mx-auto">

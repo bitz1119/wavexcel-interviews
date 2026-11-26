@@ -129,9 +129,12 @@ export default function SubjectLibraryPage() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex flex-col gap-1">
-        <h1 className="text-2xl font-semibold tracking-tight">Subject Library</h1>
-        <p className="text-sm text-muted-foreground">
+      <div className="flex flex-col gap-2">
+        <p className="wx-eyebrow self-start">Subject Library</p>
+        <h1 className="wx-headline text-2xl sm:text-3xl">
+          Mock interviews for <span className="wx-soft">every subject you teach</span>
+        </h1>
+        <p className="max-w-3xl text-sm text-muted-foreground">
           Pick the subjects your students are preparing for, choose a level, and WaveXcel
           builds an AI mock interview — viva, technical round or HR round — in one click.
         </p>
