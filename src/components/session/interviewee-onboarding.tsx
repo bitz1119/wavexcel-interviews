@@ -1319,7 +1319,7 @@ export function IntervieweeOnboarding({
     <header className="sticky top-0 z-50 flex h-14 items-center border-b bg-card px-4 sm:px-6">
       <div className="flex items-center gap-1">
         <AuralLogo size={28} className="shrink-0" />
-        <span className="font-heading text-base font-bold tracking-[2px]">WAVEXCEL</span>
+        <span className="font-heading text-[17px] font-semibold tracking-tight">Wave<span className="text-primary">X</span>cel</span>
       </div>
     </header>
   );

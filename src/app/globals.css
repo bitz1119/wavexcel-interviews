@@ -3,67 +3,77 @@
 @tailwind utilities;
 
 @layer base {
-  /* WaveXcel brand: navy #0C0920 · indigo #4A56FF · lavender #F4F7FF · orchid #DF7AFE */
+  /*
+   * WaveXcel theme, matched to wavexcel.in:
+   * deep navy #00031C · soft white #F4F7FF · indigo #4A56FF · lavender #959EFE · glow #3973E9
+   * Dark is the default (like the website); light mode keeps the same accents.
+   */
   :root {
-    --background: 225 100% 98%;
-    --foreground: 248 56% 8%;
+    --background: 228 60% 98%;
+    --foreground: 234 100% 7%;
 
     --card: 0 0% 100%;
-    --card-foreground: 248 56% 8%;
+    --card-foreground: 234 100% 7%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 248 56% 8%;
+    --popover-foreground: 234 100% 7%;
 
     --primary: 236 100% 64%;
     --primary-foreground: 0 0% 100%;
 
-    --secondary: 236 100% 95%;
+    --secondary: 235 100% 95%;
     --secondary-foreground: 236 60% 30%;
 
-    --muted: 228 40% 94%;
-    --muted-foreground: 245 12% 40%;
+    --muted: 230 45% 94%;
+    --muted-foreground: 235 15% 40%;
 
-    --accent: 285 98% 95%;
-    --accent-foreground: 285 60% 28%;
+    --accent: 235 100% 95%;
+    --accent-foreground: 236 70% 35%;
 
     --destructive: 0 75% 42%;
     --destructive-foreground: 0 0% 100%;
 
-    --border: 228 30% 88%;
-    --input: 228 30% 88%;
+    --border: 232 35% 88%;
+    --input: 232 35% 88%;
     --ring: 236 100% 64%;
 
-    --radius: 0.625rem;
+    --lavender: 236 70% 52%;
+    --glow: 220 80% 57%;
+
+    --radius: 0.875rem;
   }
 
   .dark {
-    --background: 248 56% 8%;
-    --foreground: 228 60% 96%;
+    --background: 234 100% 5%;
+    --foreground: 224 100% 98%;
 
-    --card: 248 42% 12%;
-    --card-foreground: 228 60% 96%;
+    --card: 235 64% 9%;
+    --card-foreground: 224 100% 98%;
 
-    --popover: 248 42% 12%;
-    --popover-foreground: 228 60% 96%;
+    --popover: 235 64% 9%;
+    --popover-foreground: 224 100% 98%;
 
-    --primary: 236 100% 72%;
-    --primary-foreground: 248 56% 8%;
+    --primary: 236 100% 64%;
+    --primary-foreground: 0 0% 100%;
 
-    --secondary: 248 35% 18%;
-    --secondary-foreground: 228 60% 96%;
+    --secondary: 235 45% 15%;
+    --secondary-foreground: 224 100% 98%;
 
-    --muted: 248 35% 18%;
-    --muted-foreground: 240 15% 70%;
+    --muted: 235 45% 13%;
+    --muted-foreground: 233 35% 74%;
 
-    --accent: 285 40% 24%;
-    --accent-foreground: 285 98% 92%;
+    --accent: 235 50% 17%;
+    --accent-foreground: 235 98% 85%;
 
     --destructive: 0 91% 71%;
     --destructive-foreground: 0 0% 100%;
 
-    --border: 248 28% 22%;
-    --input: 248 28% 22%;
-    --ring: 236 100% 72%;
+    --border: 235 40% 18%;
+    --input: 235 40% 20%;
+    --ring: 235 98% 79%;
+
+    --lavender: 235 98% 79%;
+    --glow: 220 80% 57%;
   }
 }
 
@@ -77,11 +87,25 @@
   body {
     @apply bg-background text-foreground;
   }
+  /* wavexcel.in backdrop: violet/blue glow at the top and a faint starfield. */
+  .dark body {
+    background-image:
+      radial-gradient(60rem 32rem at 50% -12rem, rgba(124, 77, 255, 0.16), transparent 70%),
+      radial-gradient(40rem 26rem at 85% 0%, rgba(57, 115, 233, 0.12), transparent 70%),
+      radial-gradient(1px 1px at 12% 18%, rgba(244, 247, 255, 0.35) 50%, transparent 51%),
+      radial-gradient(1px 1px at 72% 12%, rgba(244, 247, 255, 0.28) 50%, transparent 51%),
+      radial-gradient(1px 1px at 38% 62%, rgba(244, 247, 255, 0.22) 50%, transparent 51%),
+      radial-gradient(1px 1px at 88% 48%, rgba(244, 247, 255, 0.25) 50%, transparent 51%),
+      radial-gradient(1px 1px at 22% 84%, rgba(244, 247, 255, 0.2) 50%, transparent 51%),
+      radial-gradient(1px 1px at 58% 92%, rgba(244, 247, 255, 0.18) 50%, transparent 51%);
+    background-attachment: fixed;
+  }
   body:has(.dashboard-shell) {
     overflow: hidden;
   }
   h1, h2, h3, h4, h5, h6 {
     font-family: var(--font-heading), system-ui, sans-serif;
+    letter-spacing: -0.015em;
   }
 }
 
@@ -229,4 +253,42 @@
 @keyframes tour-fade-in {
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: translateY(0); }
+}
+
+/* ── wavexcel.in signature elements ──────────────────────────── */
+@layer components {
+  /* Small lavender label flanked by thin lines, e.g. "— A.I Driven —". */
+  .wx-eyebrow {
+    @apply inline-flex items-center gap-3 font-heading text-sm font-normal;
+    color: hsl(var(--lavender));
+  }
+  .wx-eyebrow::before,
+  .wx-eyebrow::after {
+    content: "";
+    height: 1px;
+    width: 2.75rem;
+    background: linear-gradient(90deg, transparent, hsl(var(--primary)));
+  }
+  .wx-eyebrow::after {
+    background: linear-gradient(90deg, hsl(var(--primary)), transparent);
+  }
+
+  /* Two-tone headline: the <span> part is muted lavender, as on the website. */
+  .wx-headline {
+    @apply font-heading font-semibold tracking-tight text-foreground;
+  }
+  .wx-headline .wx-soft {
+    color: hsl(var(--lavender) / 0.85);
+  }
+
+  /* Soft blue glow used on pill buttons and highlighted cards. */
+  .wx-glow {
+    box-shadow: 0 0 16px 0 hsl(var(--glow) / 0.35);
+  }
+
+  /* Translucent "glass" panel for dark surfaces. */
+  .dark .wx-glass {
+    background: linear-gradient(180deg, hsl(235 64% 11% / 0.85), hsl(235 64% 8% / 0.85));
+    backdrop-filter: blur(12px);
+  }
 }
