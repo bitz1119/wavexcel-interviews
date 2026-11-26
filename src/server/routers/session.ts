@@ -2,7 +2,28 @@ import { mergeRecordingEntries, mergeScreenshotEntries, shouldReplaceRecordingRe
 import { createLogger } from "@/lib/logger";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
-import { filterAccessibleProjectIds, hasProjectAccess, protectedProcedure, publicProcedure, router } from "../trpc";
+import { assertMinRole, filterAccessibleProjectIds, getEffectiveProjectRole, hasProjectAccess, protectedProcedure, publicProcedure, router, type MemberRole } from "../trpc";
+import { issueSessionCookie, requireSessionAccess } from "../session-access";
+import { takeToken } from "@/lib/public-rate-limit";
+
+const TEN_MINUTES = 10 * 60 * 1000;
+// Whole campuses often share one public IP, so the per-IP ceiling is generous;
+// the per-student limit is what stops one person from spamming sessions.
+const SESSION_CREATES_PER_IP = Number(process.env.SESSION_CREATE_LIMIT_PER_IP) || 400;
+const SESSION_CREATES_PER_STUDENT = 10;
+
+function assertSessionCreateAllowed(ip: string | undefined, studentKey: string) {
+  const ipKey = ip ?? "unknown";
+  if (
+    !takeToken(`session-create-ip:${ipKey}`, SESSION_CREATES_PER_IP, TEN_MINUTES) ||
+    !takeToken(`session-create:${ipKey}:${studentKey}`, SESSION_CREATES_PER_STUDENT, TEN_MINUTES)
+  ) {
+    throw new TRPCError({
+      code: "TOO_MANY_REQUESTS",
+      message: "Too many interview starts. Please wait a few minutes and try again.",
+    });
+  }
+}
 
 const log = createLogger("router/session");
 
@@ -16,6 +37,10 @@ export const sessionRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
+      assertSessionCreateAllowed(
+        ctx.clientIp,
+        `${input.interviewSlug}:${input.participantEmail?.trim().toLowerCase() ?? "anonymous"}`,
+      );
       const { data: interview } = await ctx.supabase
         .from("interviews")
         .select("*, questions(*)")
@@ -79,6 +104,7 @@ export const sessionRouter = router({
       }
 
       const session = sessionJson as { id: string };
+      await issueSessionCookie(session.id);
 
       return { sessionId: session.id, interview };
     }),
@@ -175,12 +201,14 @@ export const sessionRouter = router({
       }
 
       const session = sessionJson as { id: string };
+      await issueSessionCookie(session.id);
       return { sessionId: session.id, slug: interview.publicSlug };
     }),
 
   createFromInvite: publicProcedure
     .input(z.object({ inviteToken: z.string() }))
     .mutation(async ({ ctx, input }) => {
+      assertSessionCreateAllowed(ctx.clientIp, `invite:${input.inviteToken.slice(0, 64)}`);
       // Look up candidate + interview via the RPC
       const { data: candidate } = await ctx.supabase
         .from("candidates")
@@ -209,6 +237,7 @@ export const sessionRouter = router({
           .single();
 
         if (existingSession) {
+          await issueSessionCookie(existingSession.id);
           return { sessionId: existingSession.id, interview, isExisting: true };
         }
       }
@@ -235,12 +264,14 @@ export const sessionRouter = router({
       }
 
       const session = sessionJson as { id: string };
+      await issueSessionCookie(session.id);
       return { sessionId: session.id, interview, isExisting: false };
     }),
 
   getById: publicProcedure
     .input(z.object({ id: z.string() }))
     .query(async ({ ctx, input }) => {
+      const access = await requireSessionAccess(input.id, ctx);
       const { data: session } = await ctx.supabase
         .from("sessions")
         .select(
@@ -258,6 +289,10 @@ export const sessionRouter = router({
         throw new TRPCError({ code: "NOT_FOUND" });
       }
 
+      if (access === "participant") {
+        // Students must not see the AI evaluation or integrity log of their own session.
+        return { ...session, summary: null, insights: null, sentiment: null, themes: [], antiCheatingLog: [] };
+      }
       return session;
     }),
 
@@ -274,6 +309,7 @@ export const sessionRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
+      await requireSessionAccess(input.sessionId, ctx);
       const { data: session } = await ctx.supabase
         .from("sessions")
         .select("id, status, startedAt, lastActivityAt, activitySegments, interviewId")
@@ -326,6 +362,7 @@ export const sessionRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
+      await requireSessionAccess(input.sessionId, ctx);
       const { data: session } = await ctx.supabase
         .from("sessions")
         .select("id")
@@ -387,6 +424,7 @@ export const sessionRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
+      await requireSessionAccess(input.sessionId, ctx);
       await ctx.supabase
         .from("messages")
         .delete()
@@ -407,6 +445,7 @@ export const sessionRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
+      await requireSessionAccess(input.sessionId, ctx);
       const { data: session } = await ctx.supabase
         .from("sessions")
         .select("id")
@@ -466,6 +505,7 @@ export const sessionRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
+      await requireSessionAccess(input.sessionId, ctx);
       await ctx.supabase
         .from("messages")
         .delete()
@@ -484,6 +524,7 @@ export const sessionRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
+      await requireSessionAccess(input.sessionId, ctx);
       await ctx.supabase
         .from("sessions")
         .update({
@@ -497,6 +538,7 @@ export const sessionRouter = router({
   complete: publicProcedure
     .input(z.object({ id: z.string() }))
     .mutation(async ({ ctx, input }) => {
+      await requireSessionAccess(input.id, ctx);
       const { data: session } = await ctx.supabase
         .from("sessions")
         .select("id, startedAt")
@@ -548,6 +590,7 @@ export const sessionRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
+      await requireSessionAccess(input.sessionId, ctx);
       const { data: session } = await ctx.supabase
         .from("sessions")
         .select("antiCheatingLog")
@@ -722,6 +765,7 @@ export const sessionRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
+      await requireSessionAccess(input.sessionId, ctx);
       const needsExistingMedia =
         input.screenshots !== undefined || input.audioRecordingUrl !== undefined;
       const { data: storedSession, error: mediaReadError } = needsExistingMedia
@@ -787,7 +831,7 @@ export const sessionRouter = router({
     }),
 
   deleteMany: protectedProcedure
-    .input(z.object({ ids: z.array(z.string()).min(1) }))
+    .input(z.object({ ids: z.array(z.string()).min(1).max(500) }))
     .mutation(async ({ ctx, input }) => {
       const { data: sessions } = await ctx.supabase
         .from("sessions")
@@ -825,6 +869,15 @@ export const sessionRouter = router({
               message: "Not authorized to delete these sessions",
             });
           }
+
+          // Viewers can read results but must not delete students' sessions.
+          const role = await getEffectiveProjectRole(
+            ctx.supabase,
+            interviewData.projectId,
+            ctx.user.id,
+            membership.role as MemberRole,
+          );
+          assertMinRole(role, "MEMBER");
         })
       );
 

@@ -1,6 +1,7 @@
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { validSessionIdsFromCookies } from "@/lib/session-token";
 
 export async function createContext() {
   const serverClient = await createClient();
@@ -27,10 +28,33 @@ export async function createContext() {
     }
   }
 
+  let participantSessionIds: string[] = [];
+  try {
+    const jar = await cookies();
+    participantSessionIds = validSessionIdsFromCookies(
+      jar.getAll().map((c) => [c.name, c.value] as [string, string]),
+    );
+  } catch {
+    // No request cookies (e.g. server-side callers)
+  }
+
+  let clientIp = "unknown";
+  try {
+    const h = await headers();
+    clientIp = h.get("x-forwarded-for")?.split(",")[0]?.trim() || h.get("x-real-ip")?.trim() || "unknown";
+  } catch {
+    // No request headers (e.g. server-side callers)
+  }
+
   return {
     user,
     supabase: supabaseAdmin,
+    clientIp,
+    participantSessionIds: participantSessionIds as string[] | undefined,
   };
 }
 
-export type Context = Awaited<ReturnType<typeof createContext>>;
+export type Context = Omit<Awaited<ReturnType<typeof createContext>>, "participantSessionIds" | "clientIp"> & {
+  participantSessionIds?: string[];
+  clientIp?: string;
+};

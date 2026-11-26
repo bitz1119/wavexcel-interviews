@@ -1,3 +1,4 @@
+import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { router, protectedProcedure } from "../trpc";
 import { supabaseAdmin } from "@/lib/supabase/admin";
@@ -25,7 +26,19 @@ function toLocalDate(iso: string, tzOffset = 0): string {
 }
 
 async function resolveOrgId(userId: string, orgId?: string) {
-  if (orgId) return orgId;
+  if (orgId) {
+    // Never trust a client-supplied organization: the caller must be a member.
+    const { data: membership } = await supabaseAdmin
+      .from("organization_members")
+      .select("workspaceId")
+      .eq("userId", userId)
+      .eq("workspaceId", orgId)
+      .maybeSingle();
+    if (!membership) {
+      throw new TRPCError({ code: "FORBIDDEN", message: "You are not a member of this organization" });
+    }
+    return orgId;
+  }
   const { data } = await supabaseAdmin
     .from("organization_members")
     .select("workspaceId")

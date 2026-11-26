@@ -1,3 +1,4 @@
+import type { Context } from "../context";
 import { z } from "zod";
 import { router, protectedProcedure } from "../trpc";
 import { TRPCError } from "@trpc/server";
@@ -36,6 +37,23 @@ async function ensureProjectMembersPopulated(
       role: m.role,
     })),
   );
+}
+
+/** Rejects requests whose projectId does not belong to the organization being administered. */
+async function assertProjectInOrg(
+  supabase: Context["supabase"],
+  projectId: string,
+  organizationId: string,
+): Promise<void> {
+  const { data } = await supabase
+    .from("projects")
+    .select("id")
+    .eq("id", projectId)
+    .eq("organizationId", organizationId)
+    .maybeSingle();
+  if (!data) {
+    throw new TRPCError({ code: "NOT_FOUND", message: "Project not found in this organization." });
+  }
 }
 
 export const orgMemberRouter = router({
@@ -303,6 +321,10 @@ export const orgMemberRouter = router({
         throw new TRPCError({ code: "FORBIDDEN" });
       }
       assertMinRole(callerMembership.role, "ADMIN");
+      await assertProjectInOrg(ctx.supabase, input.projectId, input.organizationId);
+      if (!(await getOrgMembership(ctx.supabase, input.organizationId, input.userId))) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "User is not a member of this organization." });
+      }
 
       await ensureProjectMembersPopulated(
         ctx.supabase,
@@ -350,6 +372,7 @@ export const orgMemberRouter = router({
         throw new TRPCError({ code: "FORBIDDEN" });
       }
       assertMinRole(callerMembership.role, "ADMIN");
+      await assertProjectInOrg(ctx.supabase, input.projectId, input.organizationId);
 
       const { data: profile } = await ctx.supabase
         .from("profiles")
@@ -431,6 +454,7 @@ export const orgMemberRouter = router({
         throw new TRPCError({ code: "FORBIDDEN" });
       }
       assertMinRole(callerMembership.role, "ADMIN");
+      await assertProjectInOrg(ctx.supabase, input.projectId, input.organizationId);
 
       await ensureProjectMembersPopulated(
         ctx.supabase,

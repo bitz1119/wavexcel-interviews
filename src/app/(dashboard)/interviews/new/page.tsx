@@ -335,7 +335,7 @@ export default function NewInterviewPage() {
                         <p className="mt-1.5 text-amber-700 dark:text-amber-300">
                           {isZh
                             ? "候选人在开始前会被明确告知这些限制。"
-                            : "Candidates will be informed of these restrictions before starting."}
+                            : "Students will be informed of these restrictions before starting."}
                         </p>
                       </div>
                     )}

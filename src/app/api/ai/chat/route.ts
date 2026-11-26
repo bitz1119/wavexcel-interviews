@@ -4,17 +4,50 @@ import type { LLMMessage } from "@/lib/ai/types";
 import { createLogger } from "@/lib/logger";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { NextResponse } from "next/server";
+import { publicRateLimit } from "@/lib/public-rate-limit";
+import { getRouteUser } from "@/server/route-user";
+import { sessionAccessError } from "@/server/session-access";
 
 const log = createLogger("api/ai/chat");
 
 const MOVE_ON_PATTERN =
   /\b(next\s*question|move\s*on|skip\s*(this|it)?|next\s*one|let'?s\s*(move|continue)\s*(on|forward)?)\b/i;
 
+const MAX_HISTORY_MESSAGES = 80;
+const MAX_MESSAGE_CHARS = 6000;
+
 export async function POST(req: Request) {
-  const { sessionId, interviewId, messages, currentQuestionIndex, manualNavigation } =
-    await req.json();
+  const limited = publicRateLimit(req, "ai-chat", 30);
+  if (limited) return limited;
+
+  const body = await req.json().catch(() => null);
+  if (!body || typeof body !== "object") {
+    return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
+  }
+  const { sessionId, currentQuestionIndex, manualNavigation } = body;
+  const messages: unknown[] = Array.isArray(body.messages)
+    ? body.messages.slice(-MAX_HISTORY_MESSAGES)
+    : [];
+
+  const user = await getRouteUser();
+  const denied = await sessionAccessError(sessionId, user);
+  if (denied) return denied;
 
   try {
+    // The interview is derived from the session, never trusted from the client.
+    const { data: session } = await supabaseAdmin
+      .from("sessions")
+      .select("interviewId, status")
+      .eq("id", sessionId)
+      .single();
+    if (!session) {
+      return NextResponse.json({ error: "Session not found" }, { status: 404 });
+    }
+    if (session.status !== "IN_PROGRESS") {
+      return NextResponse.json({ error: "Session is no longer active" }, { status: 409 });
+    }
+    const interviewId = session.interviewId;
+
     const { data: interview } = await supabaseAdmin
       .from("interviews")
       .select("*, questions(*)")
@@ -31,14 +64,14 @@ export async function POST(req: Request) {
 
     const provider = getProvider(interview.llmProvider);
 
-    const conversationHistory: LLMMessage[] = (messages ?? [])
+    const conversationHistory: LLMMessage[] = (messages as { role?: unknown; content?: unknown }[])
       .filter(
-        (m: { role?: string; content?: string }) =>
-          typeof m.content === "string" && m.content.trim().length > 0,
+        (m): m is { role: unknown; content: string } =>
+          !!m && typeof m.content === "string" && m.content.trim().length > 0,
       )
-      .map((m: { role: "user" | "assistant"; content: string }) => ({
-        role: m.role as "user" | "assistant",
-        content: m.content.trim(),
+      .map((m) => ({
+        role: m.role === "assistant" ? ("assistant" as const) : ("user" as const),
+        content: m.content.trim().slice(0, MAX_MESSAGE_CHARS),
       }));
 
     const promptMessages = buildInterviewerPrompt({

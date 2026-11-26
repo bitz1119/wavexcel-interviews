@@ -1,5 +1,6 @@
 import OpenAI from "openai";
 import { getAuthUser } from "@/lib/auth";
+import { publicRateLimit } from "@/lib/public-rate-limit";
 import { createLogger } from "@/lib/logger";
 const log = createLogger("api/ai/parse-resume");
 // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -51,6 +52,8 @@ function getClient(): { client: OpenAI; model: string } {
   throw new Error("No LLM provider configured");
 }
 
+const MAX_RESUME_BYTES = 10 * 1024 * 1024;
+
 export async function POST(req: Request) {
   try {
     const user = await getAuthUser();
@@ -61,6 +64,12 @@ export async function POST(req: Request) {
       );
     }
 
+    const limited = publicRateLimit(req, `parse-resume:${user.id}`, 30);
+    if (limited) return limited;
+    if (Number(req.headers.get("content-length") ?? 0) > MAX_RESUME_BYTES + 64 * 1024) {
+      return Response.json({ error: "File too large (max 10 MB)" }, { status: 413 });
+    }
+
     const formData = await req.formData();
     const file = formData.get("file") as File | null;
     if (!file) {
@@ -68,6 +77,9 @@ export async function POST(req: Request) {
         JSON.stringify({ error: "No file provided" }),
         { status: 400, headers: { "Content-Type": "application/json" } },
       );
+    }
+    if (file.size > MAX_RESUME_BYTES) {
+      return Response.json({ error: "File too large (max 10 MB)" }, { status: 413 });
     }
 
     // Extract text locally using pdf-parse (preserves emails reliably)

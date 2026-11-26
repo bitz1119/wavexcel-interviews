@@ -27,7 +27,8 @@ import {
     Gauge,
     HelpCircle,
     Languages,
-    LayoutDashboard,
+    GraduationCap,
+  LayoutDashboard,
     LifeBuoy,
     Loader2,
     LogOut,
@@ -204,6 +205,7 @@ export function Sidebar({
 
   const projectNavigation = [
     { name: t("sidebar.dashboard"), href: "/dashboard", icon: LayoutDashboard },
+    { name: t("sidebar.subjects"), href: "/subjects", icon: GraduationCap },
     { name: t("sidebar.interviews"), href: "/interviews", icon: MessageSquare },
     { name: t("sidebar.practices"), href: "/practices", icon: BrainCircuit },
     { name: t("sidebar.sessions"), href: "/candidates", icon: PlayCircle },
@@ -243,7 +245,7 @@ export function Sidebar({
           <AuralLogo size={28} className="shrink-0" />
           {!collapsed && (
             <span className="font-heading text-base font-bold tracking-[2px]">
-              AURAL
+              WAVEXCEL
             </span>
           )}
         </Link>

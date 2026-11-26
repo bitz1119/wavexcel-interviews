@@ -72,7 +72,7 @@ export const TOUR_STEPS: TourStep[] = [
   {
     id: "add-session",
     selector: '[data-tour="add-session"]',
-    title: "Add candidates",
+    title: "Add students",
     description:
       'Click **"+ Add"** to invite candidates to your interview.',
     page: "/edit/sessions",
@@ -93,9 +93,9 @@ export const TOUR_STEPS: TourStep[] = [
   {
     id: "save-candidate",
     selector: '[data-tour="save-candidate"]',
-    title: "Save candidate details",
+    title: "Save student details",
     description:
-      'Fill in the candidate\'s name and details, then click **"Save and add"**.',
+      'Fill in the student\'s name and details, then click **"Save and add"**.',
     page: "/edit/sessions",
     placement: "left",
     noAutoAdvance: true,

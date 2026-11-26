@@ -1,3 +1,5 @@
+import { assertPublicHttpUrl, safeFetch, type HostResolver } from "@/lib/ssrf-guard";
+
 const FETCH_TIMEOUT_MS = 15_000;
 const READER_BASE_URL = "https://r.jina.ai/";
 
@@ -11,6 +13,8 @@ export type UrlFetchResult = {
 type FetchUrlOptions = {
   fetchImpl?: FetchLike;
   readerApiKey?: string;
+  /** DNS resolver for the SSRF guard (tests inject one). */
+  resolveHost?: HostResolver;
 };
 
 function directFetchHeaders(): HeadersInit {
@@ -71,11 +75,12 @@ export async function fetchUrlWithReaderFallback(
   options: FetchUrlOptions = {},
 ): Promise<UrlFetchResult> {
   const fetchImpl = options.fetchImpl ?? fetch;
-  const directResponse = await fetchImpl(targetUrl, {
-    headers: directFetchHeaders(),
-    redirect: "follow",
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-  });
+  // Every hop must resolve to a public address (blocks cloud metadata, intranet, localhost).
+  const directResponse = await safeFetch(
+    targetUrl,
+    { headers: directFetchHeaders(), signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) },
+    { fetchImpl, resolve: options.resolveHost },
+  );
 
   if (!shouldUseReaderFallback(directResponse)) {
     return { response: directResponse, usedReaderFallback: false };
@@ -91,6 +96,7 @@ export async function fetchUrlWithReaderFallback(
     readerHeaders.Authorization = `Bearer ${readerApiKey}`;
   }
 
+  await assertPublicHttpUrl(targetUrl, options.resolveHost);
   const readerResponse = await fetchImpl(buildReaderUrl(targetUrl), {
     headers: readerHeaders,
     redirect: "follow",

@@ -7,7 +7,7 @@ import { featurePaths, candidateFeatureProperties, questionFeatureProperties } f
 const spec = {
   openapi: "3.1.0",
   info: {
-    title: "Aural Developer API",
+    title: "WaveXcel Developer API",
     version: "1.0.0",
     description: `This Developer API lets you create, configure, and manage AI-powered interviews programmatically—define templates, attach structured questions, publish shareable links, track candidate sessions, and retrieve transcripts and scoring-style outputs without using the web UI.
 
@@ -580,7 +580,7 @@ To run an interview: 1. Create interview (\`POST /interviews\`), 2. Add question
       bearerAuth: {
         type: "http",
         scheme: "bearer",
-        bearerFormat: "Aural developer key",
+        bearerFormat: "WaveXcel developer key",
         description:
           "Use a developer API key with the `dlv_` prefix. Example: `Authorization: Bearer dlv_your_key_here`. Keys are issued from your deployment's settings UI; treat them like secrets.",
       },
@@ -683,7 +683,7 @@ To run an interview: 1. Create interview (\`POST /interviews\`), 2. Add question
           chatEnabled: { type: "boolean", example: true },
           voiceEnabled: { type: "boolean", example: false },
           videoEnabled: { type: "boolean", example: false },
-          aiName: { type: "string", example: "Aural" },
+          aiName: { type: "string", example: "Wave" },
           aiTone: {
             type: "string",
             enum: ["CASUAL", "PROFESSIONAL", "FORMAL", "FRIENDLY"],
@@ -754,7 +754,7 @@ To run an interview: 1. Create interview (\`POST /interviews\`), 2. Add question
           chatEnabled: { type: "boolean", default: true },
           voiceEnabled: { type: "boolean", default: false },
           videoEnabled: { type: "boolean", default: false },
-          aiName: { type: "string", default: "Aural", example: "Alex" },
+          aiName: { type: "string", default: "Wave", example: "Alex" },
           aiTone: {
             type: "string",
             enum: ["CASUAL", "PROFESSIONAL", "FORMAL", "FRIENDLY"],

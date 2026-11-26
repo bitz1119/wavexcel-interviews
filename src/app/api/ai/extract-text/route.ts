@@ -1,6 +1,8 @@
 import { getAuthUser } from "@/lib/auth";
 import { createLogger } from "@/lib/logger";
 import { fetchUrlWithReaderFallback } from "@/lib/url-fetch";
+import { UnsafeUrlError, readBodyLimited } from "@/lib/ssrf-guard";
+import { publicRateLimit } from "@/lib/public-rate-limit";
 import * as cheerio from "cheerio";
 
 const log = createLogger("api/ai/extract-text");
@@ -11,6 +13,8 @@ const pdfParse = require("pdf-parse") as (
 ) => Promise<{ text: string }>;
 
 const MAX_TEXT_LENGTH = 15_000;
+const MAX_PDF_BYTES = 10 * 1024 * 1024;
+const MAX_PAGE_BYTES = 5 * 1024 * 1024;
 
 function truncate(text: string): string {
   if (text.length <= MAX_TEXT_LENGTH) return text;
@@ -39,6 +43,11 @@ export async function POST(req: Request) {
     if (!user) {
       return Response.json({ error: "Unauthorized" }, { status: 401 });
     }
+    const limited = publicRateLimit(req, `extract-text:${user.id}`, 20);
+    if (limited) return limited;
+    if (Number(req.headers.get("content-length") ?? 0) > MAX_PDF_BYTES + 64 * 1024) {
+      return Response.json({ error: "File too large (max 10 MB)" }, { status: 413 });
+    }
 
     const formData = await req.formData();
     const file = formData.get("file") as File | null;
@@ -54,6 +63,9 @@ export async function POST(req: Request) {
     let extractedText: string;
 
     if (file) {
+      if (file.size > MAX_PDF_BYTES) {
+        return Response.json({ error: "File too large (max 10 MB)" }, { status: 413 });
+      }
       const buffer = Buffer.from(await file.arrayBuffer());
       const pdfData = await pdfParse(buffer);
       extractedText = pdfData.text?.trim() ?? "";
@@ -73,7 +85,15 @@ export async function POST(req: Request) {
         );
       }
 
-      const { response: res } = await fetchUrlWithReaderFallback(targetUrl);
+      let res: Response;
+      try {
+        ({ response: res } = await fetchUrlWithReaderFallback(targetUrl));
+      } catch (err) {
+        if (err instanceof UnsafeUrlError) {
+          return Response.json({ error: `URL not allowed: ${err.message}` }, { status: 400 });
+        }
+        throw err;
+      }
 
       if (!res.ok) {
         return Response.json(
@@ -84,15 +104,23 @@ export async function POST(req: Request) {
 
       const contentType = res.headers.get("content-type") ?? "";
 
-      if (contentType.includes("application/pdf")) {
-        const buffer = Buffer.from(await res.arrayBuffer());
-        const pdfData = await pdfParse(buffer);
+      const isPdf = contentType.includes("application/pdf");
+      let raw: Buffer;
+      try {
+        raw = await readBodyLimited(res, isPdf ? MAX_PDF_BYTES : MAX_PAGE_BYTES);
+      } catch (err) {
+        if (err instanceof UnsafeUrlError) {
+          return Response.json({ error: "The page is too large to import" }, { status: 413 });
+        }
+        throw err;
+      }
+      if (isPdf) {
+        const pdfData = await pdfParse(raw);
         extractedText = pdfData.text?.trim() ?? "";
       } else if (contentType.includes("text/plain")) {
-        extractedText = (await res.text()).trim();
+        extractedText = raw.toString("utf8").trim();
       } else {
-        const html = await res.text();
-        extractedText = htmlToText(html);
+        extractedText = htmlToText(raw.toString("utf8"));
       }
 
       if (!extractedText) {

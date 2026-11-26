@@ -1,6 +1,9 @@
 import { createLogger } from "@/lib/logger";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { NextResponse } from "next/server";
+import { publicRateLimit } from "@/lib/public-rate-limit";
+import { getRouteUser } from "@/server/route-user";
+import { sessionAccessError } from "@/server/session-access";
 
 const log = createLogger("api/session/upload");
 
@@ -13,7 +16,22 @@ const log = createLogger("api/session/upload");
  *   - type: "recording" | "screenshot"
  *   - filename: string (optional, used as the storage path suffix)
  */
+const MAX_BYTES = { recording: 200 * 1024 * 1024, screenshot: 8 * 1024 * 1024 } as const;
+const ALLOWED_TYPES = {
+  recording: /^(audio\/(webm|mp4|m4a|x-m4a|mpeg|ogg|wav)|video\/(webm|mp4))(;.*)?$/i,
+  screenshot: /^image\/(jpeg|png|webp)$/i,
+} as const;
+const SAFE_FILENAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/;
+
 export async function POST(req: Request) {
+  const limited = publicRateLimit(req, "session-upload", 60);
+  if (limited) return limited;
+
+  const declaredLength = Number(req.headers.get("content-length") ?? 0);
+  if (declaredLength > MAX_BYTES.recording + 1024 * 1024) {
+    return NextResponse.json({ error: "File too large" }, { status: 413 });
+  }
+
   try {
     const formData = await req.formData();
     const file = formData.get("file") as Blob | null;
@@ -35,6 +53,19 @@ export async function POST(req: Request) {
       );
     }
 
+    const denied = await sessionAccessError(sessionId, await getRouteUser());
+    if (denied) return denied;
+
+    if (file.size > MAX_BYTES[type]) {
+      return NextResponse.json({ error: "File too large" }, { status: 413 });
+    }
+    if (file.type && !ALLOWED_TYPES[type].test(file.type)) {
+      return NextResponse.json({ error: "Unsupported file type" }, { status: 415 });
+    }
+    if (filename && (!SAFE_FILENAME.test(filename) || filename.includes(".."))) {
+      return NextResponse.json({ error: "Invalid filename" }, { status: 400 });
+    }
+
     const bucket = type === "recording" ? "recordings" : "screenshots";
     const defaultExt = type === "recording"
       ? (file.type?.includes("mp4") || file.type?.includes("m4a") ? "m4a" : "webm")
@@ -50,7 +81,7 @@ export async function POST(req: Request) {
     const { error: uploadError } = await supabaseAdmin.storage
       .from(bucket)
       .upload(storagePath, buffer, {
-        contentType: file.type || defaultContentType,
+        contentType: file.type ? file.type.split(";")[0]! : defaultContentType,
         upsert: false,
       });
 

@@ -306,6 +306,7 @@ export function SupportDrawer({
                     id="support-files"
                     type="file"
                     multiple
+                    accept="image/png,image/jpeg,image/gif,image/webp,application/pdf"
                     className="hidden"
                     onChange={handleFileChange}
                   />

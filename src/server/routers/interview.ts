@@ -1,5 +1,9 @@
 import { nanoid } from "@/lib/id";
-import { INTERVIEW_TEMPLATES } from "@/lib/interview-templates";
+import {
+  INTERVIEW_TEMPLATES,
+  type InterviewTemplate,
+} from "@/lib/interview-templates";
+import { buildSubjectInterview, getSubject } from "@/lib/subject-catalog";
 import { getSessionOverallScore } from "@/lib/session-score";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
@@ -120,6 +124,102 @@ async function resolveDefaultProject(
     .single();
 
   return defaultProject?.id ?? null;
+}
+
+type TemplateInsertCtx = {
+  supabase: Parameters<typeof resolveDefaultProject>[0];
+  user: { id: string };
+};
+
+async function insertInterviewFromTemplate(
+  ctx: TemplateInsertCtx,
+  template: InterviewTemplate,
+  inputProjectId: string | undefined,
+) {
+  const projectId =
+    inputProjectId ?? (await resolveDefaultProject(ctx.supabase, ctx.user.id));
+  if (!projectId) {
+    throw new TRPCError({ code: "BAD_REQUEST", message: "No project found" });
+  }
+
+  const { data: project } = await ctx.supabase
+    .from("projects")
+    .select("id, organizationId")
+    .eq("id", projectId)
+    .single();
+
+  if (!project) {
+    throw new TRPCError({ code: "NOT_FOUND", message: "Project not found" });
+  }
+
+  const membership = await getOrgMembership(
+    ctx.supabase,
+    project.organizationId,
+    ctx.user.id,
+  );
+  if (!membership) {
+    throw new TRPCError({
+      code: "FORBIDDEN",
+      message: "You are not a member of this organization",
+    });
+  }
+
+  const hasAccess = await hasProjectAccess(ctx.supabase, projectId, ctx.user.id);
+  if (!hasAccess) {
+    throw new TRPCError({ code: "FORBIDDEN", message: "No access to project" });
+  }
+
+  const effectiveRole = await getEffectiveProjectRole(
+    ctx.supabase,
+    project.id,
+    ctx.user.id,
+    membership.role,
+  );
+  assertMinRole(effectiveRole, "MEMBER");
+
+  const { data: interview, error } = await ctx.supabase
+    .from("interviews")
+    .insert({
+      title: template.title,
+      description: template.description,
+      objective: template.objective,
+      aiTone: template.aiTone,
+      followUpDepth: template.followUpDepth,
+      assessmentCriteria: template.assessmentCriteria,
+      chatEnabled: template.chatEnabled,
+      voiceEnabled: template.voiceEnabled,
+      videoEnabled: template.videoEnabled,
+      timeLimitMinutes: template.timeLimitMinutes ?? null,
+      projectId,
+      userId: ctx.user.id,
+      requireInvite: true,
+    })
+    .select()
+    .single();
+
+  if (error) {
+    throw new TRPCError({
+      code: "INTERNAL_SERVER_ERROR",
+      message: error.message,
+    });
+  }
+
+  if (template.questions.length > 0) {
+    const questionRows = template.questions.map((q) => ({
+      interviewId: interview.id,
+      text: q.text,
+      type: q.type,
+      order: q.order,
+      isRequired: q.isRequired ?? true,
+      probeOnShort: q.probeOnShort ?? true,
+      options: q.options ?? null,
+      description: q.description ?? null,
+    }));
+
+    await ctx.supabase.from("questions").insert(questionRows);
+  }
+
+  return interview;
 }
 
 export const interviewRouter = router({
@@ -316,7 +416,7 @@ export const interviewRouter = router({
         chatEnabled: z.boolean().default(true),
         voiceEnabled: z.boolean().default(false),
         videoEnabled: z.boolean().default(false),
-        aiName: z.string().default("Aural"),
+        aiName: z.string().default("Wave"),
         aiTone: z
           .enum(["CASUAL", "PROFESSIONAL", "FORMAL", "FRIENDLY"])
           .default("PROFESSIONAL"),
@@ -451,91 +551,30 @@ export const interviewRouter = router({
           message: "Template not found",
         });
       }
+      return insertInterviewFromTemplate(ctx, template, input.projectId);
+    }),
 
-      const projectId =
-        input.projectId ?? (await resolveDefaultProject(ctx.supabase, ctx.user.id));
-      if (!projectId) {
-        throw new TRPCError({ code: "BAD_REQUEST", message: "No project found" });
-      }
-
-      const { data: project } = await ctx.supabase
-        .from("projects")
-        .select("id, organizationId")
-        .eq("id", projectId)
-        .single();
-
-      if (!project) {
-        throw new TRPCError({ code: "NOT_FOUND", message: "Project not found" });
-      }
-
-      const membership = await getOrgMembership(
-        ctx.supabase,
-        project.organizationId,
-        ctx.user.id,
-      );
-      if (!membership) {
+  createFromSubjects: protectedProcedure
+    .input(
+      z.object({
+        subjectIds: z.array(z.string()).min(1).max(8),
+        level: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+        questionsPerSubject: z.number().int().min(1).max(10),
+        timeLimitMinutes: z.number().int().min(5).max(180).optional(),
+        title: z.string().max(200).optional(),
+        projectId: z.string().optional(),
+      }),
+    )
+    .mutation(async ({ ctx, input }) => {
+      const unknown = input.subjectIds.filter((id) => !getSubject(id));
+      if (unknown.length > 0) {
         throw new TRPCError({
-          code: "FORBIDDEN",
-          message: "You are not a member of this organization",
+          code: "NOT_FOUND",
+          message: `Unknown subject: ${unknown.join(", ")}`,
         });
       }
-
-      const hasAccess = await hasProjectAccess(ctx.supabase, projectId, ctx.user.id);
-      if (!hasAccess) {
-        throw new TRPCError({ code: "FORBIDDEN", message: "No access to project" });
-      }
-
-      const effectiveRole = await getEffectiveProjectRole(
-        ctx.supabase,
-        project.id,
-        ctx.user.id,
-        membership.role,
-      );
-      assertMinRole(effectiveRole, "MEMBER");
-
-      const { data: interview, error } = await ctx.supabase
-        .from("interviews")
-        .insert({
-          title: template.title,
-          description: template.description,
-          objective: template.objective,
-          aiTone: template.aiTone,
-          followUpDepth: template.followUpDepth,
-          assessmentCriteria: template.assessmentCriteria,
-          chatEnabled: template.chatEnabled,
-          voiceEnabled: template.voiceEnabled,
-          videoEnabled: template.videoEnabled,
-          timeLimitMinutes: template.timeLimitMinutes ?? null,
-          projectId,
-          userId: ctx.user.id,
-          requireInvite: true,
-        })
-        .select()
-        .single();
-
-      if (error) {
-        throw new TRPCError({
-          code: "INTERNAL_SERVER_ERROR",
-          message: error.message,
-        });
-      }
-
-      if (template.questions.length > 0) {
-        const questionRows = template.questions.map((q) => ({
-          interviewId: interview.id,
-          text: q.text,
-          type: q.type,
-          order: q.order,
-          isRequired: q.isRequired ?? true,
-          probeOnShort: q.probeOnShort ?? true,
-          options: q.options ?? null,
-          description: q.description ?? null,
-        }));
-
-        await ctx.supabase.from("questions").insert(questionRows);
-      }
-
-      return interview;
+      const template = buildSubjectInterview(input);
+      return insertInterviewFromTemplate(ctx, template, input.projectId);
     }),
 
   update: protectedProcedure

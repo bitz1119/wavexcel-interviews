@@ -12,6 +12,7 @@ import { config } from "dotenv";
 import { WebSocket, WebSocketServer } from "ws";
 import { maxFollowUpsForDepth } from "../src/lib/follow-up-depth";
 import { createLogger } from "../src/lib/logger";
+import { RELAY_MAX_PAYLOAD_BYTES, assertRelayAuthConfigured, authorizeRelayInit, checkRelayTicket, isAllowedOrigin } from "./relay-auth";
 import {
   DEFAULT_TTS_BARGE_IN_MIN_AUDIO_BYTES,
   DEFAULT_TTS_BARGE_IN_MIN_AUDIO_MS,
@@ -404,7 +405,12 @@ const OPENAI_TOOLS = [{
 
 // ── Relay server ────────────────────────────────────────────────────
 
-const wss = new WebSocketServer({ port: RELAY_PORT });
+assertRelayAuthConfigured(log);
+const wss = new WebSocketServer({
+  port: RELAY_PORT,
+  maxPayload: RELAY_MAX_PAYLOAD_BYTES,
+  verifyClient: ({ req }: { req: import("node:http").IncomingMessage }) => isAllowedOrigin(req),
+});
 log.info(`OpenAI voice relay listening on ws://localhost:${RELAY_PORT}`);
 log.info(`Deployment: ${AZURE_DEPLOYMENT}, Voice: ${AZURE_VOICE}`);
 log.info(
@@ -429,11 +435,14 @@ wss.on("connection", (browserWs) => {
       if (msg.type === "mic_test") {
         clearTimeout(timeout);
         browserWs.removeListener("message", handler);
+        if (!checkRelayTicket(browserWs, msg)) return;
         handleMicTest(browserWs);
       } else if (msg.type === "init" && msg.context) {
         clearTimeout(timeout);
         browserWs.removeListener("message", handler);
-        handleInterview(browserWs, msg.context as InterviewContext);
+        const context = authorizeRelayInit(browserWs, msg);
+        if (!context) return;
+        handleInterview(browserWs, context as unknown as InterviewContext);
       }
     } catch { /* not JSON */ }
   };

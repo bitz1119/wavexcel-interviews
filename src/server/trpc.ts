@@ -92,6 +92,17 @@ export async function hasProjectAccess(
   projectId: string,
   userId: string,
 ): Promise<boolean> {
+  // The project must belong to an organization the user is a member of.
+  // Without this, "no project_members rows" would grant access to everyone.
+  const { data: project } = await supabase
+    .from("projects")
+    .select("organizationId")
+    .eq("id", projectId)
+    .single();
+  if (!project) return false;
+  const membership = await getOrgMembership(supabase, project.organizationId, userId);
+  if (!membership) return false;
+
   const { count } = await supabase
     .from("project_members")
     .select("id", { count: "exact", head: true })
@@ -142,6 +153,22 @@ export async function filterAccessibleProjectIds(
   projectIds: string[],
   userId: string,
 ): Promise<string[]> {
+  if (projectIds.length === 0) return [];
+
+  // Only projects in organizations the user belongs to.
+  const { data: memberships } = await supabase
+    .from("organization_members")
+    .select("workspaceId")
+    .eq("userId", userId);
+  const orgIds = new Set((memberships ?? []).map((m) => m.workspaceId as string));
+  const { data: projects } = await supabase
+    .from("projects")
+    .select("id, organizationId")
+    .in("id", projectIds);
+  const inUserOrgs = new Set(
+    (projects ?? []).filter((p) => orgIds.has(p.organizationId)).map((p) => p.id as string),
+  );
+  projectIds = projectIds.filter((pid) => inUserOrgs.has(pid));
   if (projectIds.length === 0) return [];
 
   const { data: allPm } = await supabase

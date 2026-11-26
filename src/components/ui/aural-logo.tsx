@@ -1,3 +1,5 @@
+import { useId } from "react";
+
 interface AuralLogoProps {
   size?: number;
   className?: string;
@@ -6,6 +8,7 @@ interface AuralLogoProps {
 const BAR_W = 20;
 const BAR_RX = 10;
 
+// WaveXcel mark: a sound wave rising to a peak, in the brand indigo → orchid gradient.
 const bars = [
   { x: 50, y: 100, h: 56 },
   { x: 84, y: 58, h: 140 },
@@ -14,7 +17,9 @@ const bars = [
   { x: 186, y: 104, h: 48 },
 ];
 
+/** Brand logo. The component keeps its original name so existing imports keep working. */
 export function AuralLogo({ size = 32, className }: AuralLogoProps) {
+  const gradientId = `wx-logo-${useId().replace(/:/g, "")}`;
   return (
     <svg
       viewBox="0 0 256 256"
@@ -22,8 +27,14 @@ export function AuralLogo({ size = 32, className }: AuralLogoProps) {
       height={size}
       className={className}
       role="img"
-      aria-label="Aural logo"
+      aria-label="WaveXcel logo"
     >
+      <defs>
+        <linearGradient id={gradientId} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="hsl(var(--primary))" />
+          <stop offset="100%" stopColor="#DF7AFE" />
+        </linearGradient>
+      </defs>
       {bars.map((bar, i) => (
         <rect
           key={i}
@@ -32,9 +43,11 @@ export function AuralLogo({ size = 32, className }: AuralLogoProps) {
           width={BAR_W}
           height={bar.h}
           rx={BAR_RX}
-          style={{ fill: "hsl(var(--primary))" }}
+          fill={`url(#${gradientId})`}
         />
       ))}
     </svg>
   );
 }
+
+export { AuralLogo as WaveXcelLogo };
