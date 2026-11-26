@@ -1,0 +1,127 @@
+# WaveXcel Interviews — environment setup
+
+All settings live in **`.env.local`** in the project root (it is git-ignored —
+never commit it). Copy the template to start:
+
+```bash
+cp .env.example .env.local
+```
+
+Restart `npm run dev` (and any voice relay) after changing it.
+
+There are three levels. Start with **Level 1**, add **Level 2** for voice.
+
+---
+
+## Level 1 — required (dashboard, Subject Library, chat interviews, AI reports)
+
+| Variable | What it is | Where to get it |
+|---|---|---|
+| `NEXT_PUBLIC_SUPABASE_URL` | Database/API URL (browser) | Local: `npx supabase@2 status` → `API_URL`. Hosted: Supabase dashboard → Project Settings → API → Project URL |
+| `SUPABASE_URL` | Same URL (server) | Same as above |
+| `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Public "anon" key | Local: `ANON_KEY`. Hosted: Project Settings → API → `anon` `public` key |
+| `SUPABASE_ANON_KEY` | Same anon key (server) | Same as above |
+| `SUPABASE_SERVICE_ROLE_KEY` | Admin key — **secret, server only** | Local: `SERVICE_ROLE_KEY`. Hosted: Project Settings → API → `service_role` key |
+| `DATABASE_URL` | Postgres connection (scripts) | Local: `DB_URL`. Hosted: Project Settings → Database → connection string |
+| `NEXT_PUBLIC_APP_URL` | Public URL of the app | Local: `http://localhost:3000`. Production: e.g. `https://interviews.wavexcel.in` |
+| `SESSION_TOKEN_SECRET` | Signs student session cookies and voice tickets | Generate once: `openssl rand -base64 48`. Use the **same value** on the web app and every voice relay |
+| **One AI key** (below) | Runs the AI interviewer, report scoring and the AI interview generator | |
+
+### AI provider — add at least one
+
+| Variable | Provider | Notes |
+|---|---|---|
+| `OPENAI_API_KEY` | OpenAI — https://platform.openai.com/api-keys | **Recommended.** Used first when present. Needs billing enabled on the OpenAI account |
+| `GEMINI_API_KEY` | Google Gemini — https://aistudio.google.com/apikey | Good low-cost alternative. Also the default "brain" for the Doubao voice relay |
+| `KIMI_API_KEY` / `MINIMAX_API_KEY` | Moonshot Kimi / MiniMax | Optional alternatives |
+
+With Level 1 done, students can take **chat** interviews and you get full AI
+reports. Voice buttons will show but won't connect until Level 2.
+
+---
+
+## Level 2 — voice interviews
+
+Students' browsers connect to a small voice server ("relay") that you run next
+to the web app. Pick **one** option.
+
+### Option A (recommended for India) — Azure OpenAI Realtime
+
+1. In the Azure portal create an **Azure OpenAI** resource and deploy a
+   realtime model (e.g. `gpt-realtime`).
+2. Add to `.env.local`:
+
+| Variable | Value |
+|---|---|
+| `AZURE_OPENAI_ENDPOINT` | `https://<your-resource>.openai.azure.com` |
+| `AZURE_OPENAI_API_KEY` | Keys and Endpoint → Key 1 |
+| `AZURE_OPENAI_DEPLOYMENT` | Your realtime deployment name (e.g. `gpt-realtime`) |
+| `AZURE_OPENAI_VOICE` | Optional voice name, default `ash` |
+| `VOICE_ASR_PRIMARY` | `openai` |
+| `NEXT_PUBLIC_VOICE_RELAY_PRIMARY` | `openai` — so browsers go straight to this relay |
+| `NEXT_PUBLIC_OPENAI_VOICE_RELAY_URL` | Local: `ws://localhost:8767`. Production: `wss://<your-domain>/ws/openai-voice` |
+| `OPENAI_VOICE_RELAY_PORT` | `8767` |
+
+3. Run the relay in a second terminal:
+
+```bash
+npm run dev:openai-voice
+```
+
+### Option B — ByteDance Volcengine "Doubao" (default upstream setup)
+
+Best voice quality in the original project, but it needs a Volcengine
+(ByteDance cloud) account, which is mainly aimed at China. Needs
+`DOUBAO_APP_ID`, `DOUBAO_ACCESS_TOKEN`, `DOUBAO_API_KEY`, plus
+`GEMINI_API_KEY` (or `RELAY_LLM_*`) for the relay's language model, then:
+
+```bash
+npm run dev:voice
+```
+
+See `.env.example` for the full list of Doubao/Qwen tuning options.
+
+> The **mic-test prompt** on the student onboarding screen uses Doubao TTS when it
+> is configured. Without Doubao keys (e.g. Option A), the prompt is read by the
+> browser's built-in voice instead, and the mic check itself runs through your relay.
+
+---
+
+## Level 3 — optional
+
+| Variable | Purpose |
+|---|---|
+| `RELAY_ALLOWED_ORIGINS` | Extra website origins allowed to open voice connections (comma-separated). `NEXT_PUBLIC_APP_URL` is always allowed |
+| `SESSION_CREATE_LIMIT_PER_IP` | Interview starts allowed per IP per 10 min (default 400 — campuses share one IP) |
+| `JINA_READER_API_KEY` | Higher limit when importing job descriptions from sites that block bots |
+| `LOG_LEVEL` | `debug`, `info` (default), `warn`, `error` |
+
+---
+
+## Demo account (for pitches)
+
+With the local database running (`npx supabase@2 start`):
+
+```bash
+npm run seed:demo
+```
+
+It prints a login (`demo@wavexcel.test`) and password, and creates
+"Demo Institute of Technology" with three subject mock interviews, eight
+students and finished interviews with AI scorecards. Re-run it any time to reset
+the demo. Use `DEMO_PASSWORD=... npm run seed:demo` to choose the password.
+
+The sample scorecards are written by the script, so the demo works even before
+you add AI keys. The script refuses to run against a non-local database unless
+`ALLOW_REMOTE_DEMO_SEED=1` is set — only do that for a dedicated demo project.
+
+---
+
+## Production checklist
+
+- Use a **hosted Supabase project** and run the migrations (`npx supabase@2 db push`).
+- `NEXT_PUBLIC_APP_URL` and relay URLs must be `https://` / `wss://`.
+- Set the same `SESSION_TOKEN_SECRET` on the web app and every relay.
+- Keep `SUPABASE_SERVICE_ROLE_KEY`, AI keys and Azure keys only on the server —
+  never in variables that start with `NEXT_PUBLIC_`.
+- Run `npm run seed:demo` only against a separate demo database.

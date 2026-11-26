@@ -240,9 +240,13 @@ function normalizeBinaryData(data: unknown): ArrayBuffer | null {
   return null;
 }
 
-/** Asks the app for a short-lived relay ticket (see /api/voice/ticket). */
-export async function fetchRelayTicket(sessionId?: string): Promise<string | null> {
-  if (typeof window === "undefined" || typeof fetch !== "function") return null;
+// Tickets live for 2 minutes server-side; reuse one for up to 90s so connecting
+// (and failing over between relays) never waits on a fresh round trip.
+const RELAY_TICKET_REUSE_MS = 90_000;
+const relayTicketCache = new Map<string, { ticket: string; fetchedAt: number }>();
+const relayTicketInflight = new Map<string, Promise<string | null>>();
+
+async function requestRelayTicket(sessionId?: string): Promise<string | null> {
   try {
     const res = await fetch("/api/voice/ticket", {
       method: "POST",
@@ -256,6 +260,29 @@ export async function fetchRelayTicket(sessionId?: string): Promise<string | nul
   } catch {
     return null;
   }
+}
+
+/** Asks the app for a short-lived relay ticket (see /api/voice/ticket), reusing a fresh one when available. */
+export async function fetchRelayTicket(sessionId?: string): Promise<string | null> {
+  if (typeof window === "undefined" || typeof fetch !== "function") return null;
+  const key = sessionId ?? "";
+  const cached = relayTicketCache.get(key);
+  if (cached && Date.now() - cached.fetchedAt < RELAY_TICKET_REUSE_MS) return cached.ticket;
+  const inflight = relayTicketInflight.get(key);
+  if (inflight) return inflight;
+  const promise = requestRelayTicket(sessionId)
+    .then((ticket) => {
+      if (ticket) relayTicketCache.set(key, { ticket, fetchedAt: Date.now() });
+      return ticket;
+    })
+    .finally(() => relayTicketInflight.delete(key));
+  relayTicketInflight.set(key, promise);
+  return promise;
+}
+
+/** Warms the ticket cache (e.g. when the interview screen mounts) so "Start" connects instantly. */
+export function prefetchRelayTicket(sessionId?: string): void {
+  void fetchRelayTicket(sessionId);
 }
 
 export class RelayConnector<TJsonMessage extends Record<string, unknown>> {
@@ -455,6 +482,8 @@ export class RelayConnector<TJsonMessage extends Record<string, unknown>> {
     const target = this.targets[index];
     const attemptId = ++this.attemptSerial;
 
+    const ticketPromise = this.getTicket();
+
     return new Promise<RelayTarget>((resolve, reject) => {
       const socket = this.createSocket(target.url);
       if (this.binaryType) {
@@ -483,7 +512,7 @@ export class RelayConnector<TJsonMessage extends Record<string, unknown>> {
 
       socket.onopen = async () => {
         if (this.destroyed || attemptId !== this.attemptSerial) return;
-        const ticket = await this.getTicket();
+        const ticket = await ticketPromise;
         if (this.destroyed || attemptId !== this.attemptSerial) return;
         const init = this.buildInitMessage();
         socket.send(JSON.stringify(

@@ -13,6 +13,7 @@ import {
   buildRelayTargets,
   isRecoverableRelayErrorMessage,
   RelayConnector,
+  prefetchRelayTicket,
   relayDisplayName,
   resolveRelayPrimaryPreference,
 } from "@/lib/voice/relay-routing";
@@ -130,6 +131,11 @@ export function useVoice({
   });
 
   const relayConnectorRef = useRef<RelayConnector<Record<string, unknown>> | null>(null);
+
+  // Fetch the relay ticket while the student reads the intro, so "Start" connects without waiting.
+  useEffect(() => {
+    if (sessionId && sessionId !== "__preview__") prefetchRelayTicket(sessionId);
+  }, [sessionId]);
   const audioContextRef = useRef<AudioContext | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

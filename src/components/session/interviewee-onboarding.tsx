@@ -11,13 +11,13 @@ import {
     AlertDialogHeader,
     AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { AuralLogo } from "@/components/ui/aural-logo";
+import { AuralLogo, WaveXcelWordmark } from "@/components/ui/aural-logo";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import type { InterviewContext } from "@/hooks/use-voice";
 import { DEFAULT_FOLLOW_UP_DEPTH } from "@/lib/follow-up-depth";
-import { getMicTestMessage } from "@/lib/i18n";
+import { getMicTestMessage, getSpeechSynthesisLocale } from "@/lib/i18n";
 import {
     setCameraSkipped,
     setScreenSkipped,
@@ -889,8 +889,22 @@ function MicCheck({ done, onDone, language, allowSkip = true }: { done: boolean;
     } catch (err) {
       abortRef.current = null;
       if (err instanceof DOMException && err.name === "AbortError") return;
-      setError("Unable to play Seed TTS. Please retry the microphone test.");
-      setPhase("idle");
+
+      // No server TTS configured (e.g. Azure-only deployments) or it failed:
+      // read the prompt with the browser's built-in voice instead.
+      const synth = getSpeechSynthesisApi();
+      if (synth && typeof SpeechSynthesisUtterance !== "undefined") {
+        const utterance = new SpeechSynthesisUtterance(msg);
+        utterance.lang = getSpeechSynthesisLocale(languageRef.current);
+        utterance.onend = () => startListeningAfterPlayback();
+        utterance.onerror = () => startListeningAfterPlayback();
+        setPhase("playing");
+        synth.speak(utterance);
+        return;
+      }
+
+      // Last resort: skip the spoken prompt and go straight to listening.
+      startListeningAfterPlayback();
     }
   }, [getSpeechSynthesisApi, language, startListeningAfterPlayback, stopTtsPlayback]);
 
@@ -1319,7 +1333,7 @@ export function IntervieweeOnboarding({
     <header className="sticky top-0 z-50 flex h-14 items-center border-b bg-card px-4 sm:px-6">
       <div className="flex items-center gap-1">
         <AuralLogo size={28} className="shrink-0" />
-        <span className="font-heading text-[17px] font-semibold tracking-tight">Wave<span className="text-primary">X</span>cel</span>
+        <WaveXcelWordmark />
       </div>
     </header>
   );

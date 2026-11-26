@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { AuralLogo } from "@/components/ui/aural-logo";
+import { AuralLogo, WaveXcelWordmark } from "@/components/ui/aural-logo";
 import { DocsSearch } from "./docs-search";
 import { ExternalLink } from "lucide-react";
 
@@ -17,7 +17,7 @@ export function DocsHeader() {
             size={30}
             className="transition-transform duration-300 group-hover:scale-110"
           />
-          <span className="font-heading text-[17px] font-semibold tracking-tight">Wave<span className="text-primary">X</span>cel</span>
+          <WaveXcelWordmark />
         </Link>
 
         <div className="flex-1 max-w-lg mx-auto">

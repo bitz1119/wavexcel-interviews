@@ -1,7 +1,7 @@
 "use client";
 
 import { PracticeSessionReport } from "@/components/prep/practice-session-report";
-import { AuralLogo } from "@/components/ui/aural-logo";
+import { AuralLogo, WaveXcelWordmark } from "@/components/ui/aural-logo";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { CheckCircle2, RotateCcw } from "lucide-react";
@@ -24,7 +24,7 @@ export function PracticeCompletedScreen({
       <header className="sticky top-0 z-50 flex h-14 items-center justify-between border-b bg-card px-6">
         <div className="flex items-center gap-1">
           <AuralLogo size={28} className="shrink-0" />
-          <span className="font-heading text-[17px] font-semibold tracking-tight">Wave<span className="text-primary">X</span>cel</span>
+          <WaveXcelWordmark />
         </div>
         <div className="flex items-center gap-2">
           <Button asChild variant="outline" size="sm">
