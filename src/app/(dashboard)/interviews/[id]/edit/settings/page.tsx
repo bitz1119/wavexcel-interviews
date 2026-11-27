@@ -19,6 +19,7 @@ import { trpc } from "@/lib/trpc/client";
 import {
     Copy,
     Globe,
+    GraduationCap,
     LinkIcon as LinkPlusIcon,
     Loader2,
     Lock,
@@ -41,6 +42,13 @@ function normalizeInterviewLanguage(language?: string | null): string {
     case "chinese (中文)":
     case "中文":
       return "zh";
+    case "hi":
+    case "hi-in":
+    case "hindi":
+    case "hindi (हिन्दी)":
+    case "हिन्दी":
+    case "हिंदी":
+      return "hi";
     case "es":
     case "spanish":
     case "español":
@@ -80,6 +88,9 @@ export default function SettingsTab() {
   );
   const [antiCheatingEnabled, setAntiCheatingEnabled] = useState<boolean>(
     interview.antiCheatingEnabled ?? false,
+  );
+  const [studentReportVisible, setStudentReportVisible] = useState<boolean>(
+    interview.studentReportVisible ?? false,
   );
 
   const requireInvite = interview.requireInvite ?? true;
@@ -400,6 +411,34 @@ export default function SettingsTab() {
         </CardContent>
       </Card>
 
+      <Card className="md:col-span-2">
+        <CardHeader>
+          <CardTitle>Student Portal</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <div className="flex items-center justify-between gap-4 rounded-lg border p-3">
+            <div className="flex items-center gap-2">
+              <GraduationCap className="h-4 w-4 shrink-0 text-muted-foreground" />
+              <div>
+                <Label htmlFor="student-report-visible">
+                  Show the AI report to the student
+                </Label>
+                <p className="text-xs text-muted-foreground">
+                  Invited students always see this interview and its status in
+                  their portal. When this is on, they can also open their
+                  scores, feedback and transcript after finishing.
+                </p>
+              </div>
+            </div>
+            <Switch
+              id="student-report-visible"
+              checked={studentReportVisible}
+              onCheckedChange={setStudentReportVisible}
+            />
+          </div>
+        </CardContent>
+      </Card>
+
       <div className="flex items-end">
         <Button
           onClick={() =>
@@ -419,6 +458,7 @@ export default function SettingsTab() {
                 ? Number(timeLimitMinutes)
                 : null,
               antiCheatingEnabled,
+              studentReportVisible,
             })
           }
           disabled={updateMutation.isLoading}

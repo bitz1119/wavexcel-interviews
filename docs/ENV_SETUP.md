@@ -68,6 +68,12 @@ to the web app. Pick **one** option.
 npm run dev:openai-voice
 ```
 
+**Hindi voice interviews need this option.** Interviews whose language is
+Hindi always try the Azure relay first, because Doubao (Option B) has no Hindi
+voice. Keep `VOICE_ASR_PRIMARY=openai` so Hindi speech is transcribed by
+OpenAI with the language pinned to Hindi. Chat interviews, reports and practice
+coaching work in Hindi with any AI provider from Level 1.
+
 ### Option B — ByteDance Volcengine "Doubao" (default upstream setup)
 
 Best voice quality in the original project, but it needs a Volcengine

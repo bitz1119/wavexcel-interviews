@@ -187,8 +187,29 @@ export function resolveRelayUrls(options: RelayUrlOptions): {
   return { voiceRelayUrl, openAiRelayUrl };
 }
 
+export function isHindiVoiceLanguage(language?: string): boolean {
+  if (!language) return false;
+  const normalized = language.trim().toLowerCase();
+  return (
+    normalized === "hi" ||
+    normalized.startsWith("hi-") ||
+    normalized.includes("hindi") ||
+    normalized.includes("हिन्दी") ||
+    normalized.includes("हिंदी")
+  );
+}
+
 export function buildRelayTargets(options: RelayUrlOptions): RelayTarget[] {
   const { voiceRelayUrl, openAiRelayUrl } = resolveRelayUrls(options);
+  // The primary relay's Doubao voices are Chinese/English only, so Hindi
+  // interviews start on the Azure OpenAI Realtime relay, which speaks and
+  // transcribes Hindi. The primary relay stays as the fallback.
+  if (isHindiVoiceLanguage(options.language)) {
+    return [
+      { kind: "openai", url: openAiRelayUrl },
+      { kind: "voice", url: voiceRelayUrl },
+    ];
+  }
   if (options.primaryPreference === "voice") {
     return [
       { kind: "voice", url: voiceRelayUrl },

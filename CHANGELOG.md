@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Hindi (हिन्दी): full interface translation and a three-way English / हिन्दी / 中文 switcher; Hindi as an interview language for the AI interviewer, reports and practice coaching (English technical terms kept as-is, Hinglish answers understood); Hindi voice interviews routed to the Azure OpenAI relay with Hindi transcription, and a browser hi-IN voice for the mic test.
+- Subject Library can create Hindi mock interviews.
+- Student portal (`/student`): separate student sign-up (`/register/student`), one-time email verification, invited interviews with Start/Resume, all attempts, score-over-time chart, and the student's own AI report when faculty enable "Show the AI report to the student" (on by default for Subject Library interviews). Migration `008_student_portal.sql`.
 - Optional Qwen realtime and Qwen Audio streaming transcription for the primary voice relay; Seed remains the default.
 - Isolated local web/voice launcher using a gitignored `.env.testing.local` and loopback backend checks.
 - Developer API access to session reports with refreshed media URLs and owner-scoped practice history/reports.

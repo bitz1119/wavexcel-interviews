@@ -1,8 +1,19 @@
 "use client";
 
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
+import { hi } from "@/lib/locales/hi";
+import { portalStrings } from "@/lib/locales/portal";
 
-type AppLocale = "en" | "zh";
+export type AppLocale = "en" | "zh" | "hi";
+
+export const APP_LOCALES: readonly AppLocale[] = ["en", "hi", "zh"];
+
+/** Each language named in its own script, so it is findable from any locale. */
+export const APP_LOCALE_LABELS: Record<AppLocale, string> = {
+  en: "English",
+  hi: "हिन्दी",
+  zh: "中文",
+};
 
 type TranslationMap = Record<AppLocale, Record<string, string>>;
 
@@ -706,16 +717,38 @@ const translations: TranslationMap = {
       "输入发送到 {email} 的验证码以确认删除账户。",
     "account.verifyAndDelete": "验证并删除账户",
   },
+  hi,
 };
+
+// Student-portal strings live in their own table so they can grow without
+// touching the main tables above.
+for (const locale of APP_LOCALES) {
+  Object.assign(translations[locale], portalStrings[locale]);
+}
+
+function isAppLocale(value: unknown): value is AppLocale {
+  return value === "en" || value === "zh" || value === "hi";
+}
+
+function browserLocale(): AppLocale {
+  const lang = window.navigator.language.toLowerCase();
+  if (lang.startsWith("zh")) return "zh";
+  if (lang.startsWith("hi")) return "hi";
+  return "en";
+}
 
 const AppLocaleContext = createContext<AppLocaleContextValue | null>(null);
 
 function resolveInitialLocale(): { locale: AppLocale; isExplicit: boolean } {
   if (typeof window === "undefined") return { locale: "en", isExplicit: false };
-  const stored = window.localStorage.getItem(STORAGE_KEY);
-  if (stored === "zh" || stored === "en") return { locale: stored, isExplicit: true };
-  const browserLocale: AppLocale = window.navigator.language.toLowerCase().startsWith("zh") ? "zh" : "en";
-  return { locale: browserLocale, isExplicit: false };
+  let stored: string | null = null;
+  try {
+    stored = window.localStorage.getItem(STORAGE_KEY);
+  } catch {
+    // Storage can be blocked (private mode); fall back to the browser language.
+  }
+  if (isAppLocale(stored)) return { locale: stored, isExplicit: true };
+  return { locale: browserLocale(), isExplicit: false };
 }
 
 function interpolate(
@@ -739,7 +772,7 @@ export function AppLocaleProvider({ children }: { children: React.ReactNode }) {
     // English. It can only promote to Chinese: its "en" answer means "no signal"
     // rather than a preference, so someone browsing in Chinese from outside
     // China must keep Chinese.
-    if (isExplicit || initial === "zh") return;
+    if (isExplicit || initial !== "en") return;
 
     fetch("/api/locale")
       .then((r) => r.json())
@@ -755,7 +788,12 @@ export function AppLocaleProvider({ children }: { children: React.ReactNode }) {
       setLocale: (next) => {
         setLocaleState(next);
         if (typeof window !== "undefined") {
-          window.localStorage.setItem(STORAGE_KEY, next);
+          try {
+            window.localStorage.setItem(STORAGE_KEY, next);
+          } catch {
+            // Non-fatal: the choice just won't persist across reloads.
+          }
+          document.documentElement.lang = next === "zh" ? "zh-CN" : next;
         }
       },
       t: (key, params) =>

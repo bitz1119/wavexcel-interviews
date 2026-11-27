@@ -1,4 +1,5 @@
 import { maxFollowUpsForDepth } from "@/lib/follow-up-depth";
+import { HINDI_RESPONSE_RULE, isHindiLanguage } from "@/lib/i18n";
 import type { Tables } from "@/lib/supabase/types";
 import type { LLMMessage } from "../types";
 
@@ -114,7 +115,16 @@ RULES:
 - Don't repeat their answer back verbatim
 - If they go off-topic, gently guide back
 - If they ask for clarification, provide it helpfully
-- Stay in character as an interviewer, not an AI assistant`;
+- Stay in character as an interviewer, not an AI assistant${
+    isHindiLanguage(interview.language)
+      ? `
+
+LANGUAGE (MANDATORY):
+- ${HINDI_RESPONSE_RULE}
+- The script questions may be written in English; ask them in natural Hindi, keeping technical terms in English.
+- The markers [NEXT_QUESTION] and [INTERVIEW_COMPLETE] stay exactly as written, in English.`
+      : ""
+  }`;
 
   return [{ role: "system", content: systemPrompt }, ...conversationHistory];
 }
