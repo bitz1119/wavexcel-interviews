@@ -27,6 +27,7 @@
     "dev:voice": "npx tsx server/voice-relay.ts",
     "dev:openai-voice": "npx tsx server/openai-voice-relay.ts",
     "dev:local": "node scripts/dev-local.mjs",
+    "seed:demo": "tsx scripts/seed-demo.ts",
     "audit:dependencies": "npm audit --registry=https://registry.npmjs.org"
   },
   "dependencies": {

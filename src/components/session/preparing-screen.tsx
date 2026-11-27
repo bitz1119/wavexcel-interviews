@@ -1,5 +1,5 @@
 import { Loader2 } from "lucide-react";
-import { AuralLogo } from "@/components/ui/aural-logo";
+import { AuralLogo, WaveXcelWordmark } from "@/components/ui/aural-logo";
 
 export function PreparingScreen({
   title = "Preparing your interview...",
@@ -13,7 +13,7 @@ export function PreparingScreen({
       <header className="sticky top-0 z-50 flex h-14 items-center border-b bg-card px-6">
         <div className="flex items-center gap-1">
           <AuralLogo size={28} className="shrink-0" />
-          <span className="font-heading text-[17px] font-semibold tracking-tight">Wave<span className="text-primary">X</span>cel</span>
+          <WaveXcelWordmark />
         </div>
       </header>
       <div className="flex flex-1 flex-col items-center justify-center gap-4">

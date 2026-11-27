@@ -1,28 +1,22 @@
 import { useId } from "react";
 
+import { cn } from "@/lib/utils";
+
 interface AuralLogoProps {
   size?: number;
   className?: string;
 }
 
-const BAR_W = 20;
-const BAR_RX = 10;
-
-// WaveXcel mark: a sound wave rising to a peak, in the brand indigo → orchid gradient.
-const bars = [
-  { x: 50, y: 100, h: 56 },
-  { x: 84, y: 58, h: 140 },
-  { x: 118, y: 78, h: 100 },
-  { x: 152, y: 68, h: 120 },
-  { x: 186, y: 104, h: 48 },
-];
-
-/** Brand logo. The component keeps its original name so existing imports keep working. */
+/**
+ * WaveXcel mark: a rounded indigo → orchid tile with a "W" drawn as a single
+ * sound wave and a spark dot (voice + AI). Reads cleanly down to 16px.
+ * The component keeps its original name so existing imports keep working.
+ */
 export function AuralLogo({ size = 32, className }: AuralLogoProps) {
-  const gradientId = `wx-logo-${useId().replace(/:/g, "")}`;
+  const gradientId = `wx-mark-${useId().replace(/:/g, "")}`;
   return (
     <svg
-      viewBox="0 0 256 256"
+      viewBox="0 0 64 64"
       width={size}
       height={size}
       className={className}
@@ -31,22 +25,35 @@ export function AuralLogo({ size = 32, className }: AuralLogoProps) {
     >
       <defs>
         <linearGradient id={gradientId} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor="hsl(var(--primary))" />
-          <stop offset="100%" stopColor="#DF7AFE" />
+          <stop offset="0" stopColor="#4A56FF" />
+          <stop offset="0.55" stopColor="#7B61FF" />
+          <stop offset="1" stopColor="#DF7AFE" />
         </linearGradient>
       </defs>
-      {bars.map((bar, i) => (
-        <rect
-          key={i}
-          x={bar.x}
-          y={bar.y}
-          width={BAR_W}
-          height={bar.h}
-          rx={BAR_RX}
-          fill={`url(#${gradientId})`}
-        />
-      ))}
+      <rect x="2" y="2" width="60" height="60" rx="16" fill={`url(#${gradientId})`} />
+      <polyline
+        points="13,22 22,44 32,28 42,44 51,22"
+        fill="none"
+        stroke="#fff"
+        strokeWidth={size < 24 ? 7.5 : 6.5}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      {size >= 24 && <circle cx="51" cy="13" r="3" fill="#fff" />}
     </svg>
+  );
+}
+
+/** "WaveXcel" wordmark in bold italic Poppins with a gradient X, matching wavexcel.in. */
+export function WaveXcelWordmark({ className }: { className?: string }) {
+  return (
+    <span className={cn("font-heading text-[17px] font-extrabold italic tracking-tight", className)}>
+      Wave
+      <span className="bg-gradient-to-br from-[#4A56FF] to-[#DF7AFE] bg-clip-text pr-[1px] text-transparent">
+        X
+      </span>
+      cel
+    </span>
   );
 }
 
