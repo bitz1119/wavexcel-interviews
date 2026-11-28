@@ -256,10 +256,13 @@ or read the random ones from `~/wavexcel-demo-logins.txt` on the server.
 
 ## Day-to-day
 
-**Update to the latest code:**
+**Deploy automatically on every push to `main`:** set up GitHub Actions with
+[CI_CD.md](CI_CD.md).
+
+**Update by hand to the latest `main`:**
 
 ```bash
-cd ~/wavexcel-interviews && git pull && cd deploy/oracle && docker compose --profile voice up -d --build
+bash ~/wavexcel-interviews/deploy/oracle/deploy.sh
 ```
 
 After pulling, apply any **new** migration files the same way as in step 6.
