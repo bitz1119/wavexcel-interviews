@@ -99,7 +99,7 @@ export default function DashboardPage() {
   return (
     <div className="space-y-8">
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-3xl font-bold">{t("dashboard.title")}</h1>
           <p className="text-muted-foreground">{t("dashboard.subtitle")}</p>
@@ -263,7 +263,7 @@ export default function DashboardPage() {
                 <Link
                   key={s.id}
                   href={`/interviews/${s.interviewId}/results?session=${s.id}`}
-                  className="flex items-center justify-between rounded-lg border p-4 transition-colors hover:bg-muted/50"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-4 transition-colors hover:bg-muted/50"
                 >
                   <div className="flex items-center gap-3">
                     <div className="flex h-8 w-8 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">
@@ -335,7 +335,7 @@ export default function DashboardPage() {
                 <Link
                   key={interview.id}
                   href={`/interviews/${interview.id}/edit`}
-                  className="flex items-center justify-between rounded-lg border p-4 transition-colors hover:bg-muted/50"
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-4 transition-colors hover:bg-muted/50"
                 >
                   <div>
                     <p className="font-medium">{interview.title}</p>

@@ -312,7 +312,7 @@ export default function ReadinessPage() {
       )}
 
       {assessed > 0 && data && (
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid gap-4 lg:grid-cols-2 [&>*]:min-w-0">
           {/* Readiness split */}
           <Card>
             <CardHeader className="pb-2">
@@ -394,13 +394,13 @@ export default function ReadinessPage() {
       )}
 
       {assessed > 0 && data && (data.byMajor.length > 1 || data.byInterview.length > 1) && (
-        <div className="grid gap-4 lg:grid-cols-2">
+        <div className="grid gap-4 lg:grid-cols-2 [&>*]:min-w-0">
           {data.byMajor.length > 1 && (
             <Card>
               <CardHeader className="pb-2">
                 <CardTitle className="text-base">By department</CardTitle>
               </CardHeader>
-              <CardContent>
+              <CardContent className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead className="text-left text-xs text-muted-foreground">
                     <tr>
@@ -429,7 +429,7 @@ export default function ReadinessPage() {
               <CardHeader className="pb-2">
                 <CardTitle className="text-base">By interview</CardTitle>
               </CardHeader>
-              <CardContent>
+              <CardContent className="overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead className="text-left text-xs text-muted-foreground">
                     <tr>
