@@ -56,7 +56,7 @@ import {
     resolveBigModelAsrLanguage,
     type BigModelAsrConfig,
 } from "./volcengine-asr";
-import { connectStreamingAsr, resolveAsrProvider, type StreamingAsrConnection } from "./streaming-asr";
+import { asrApiKeyEnvName, connectStreamingAsr, resolveAsrProvider, type StreamingAsrConnection } from "./streaming-asr";
 import { QWEN_ASR_MODEL } from "./qwen-asr";
 import { QWEN_AUDIO_ASR_MODEL } from "./qwen-audio-asr";
 import { isQwenBargeInCandidate, resolveQwenNoiseThreshold } from "./qwen-asr-controls";
@@ -67,6 +67,9 @@ import {
     type TtsAuthConfig,
     type TtsSynthesisOptions,
 } from "./volcengine-tts";
+import { resolveSarvamPace, synthesizeSarvamSpeech, type SarvamTtsOptions } from "./sarvam-tts";
+import { SARVAM_ASR_DEFAULT_MODEL } from "./sarvam-asr";
+import { HINDI_RESPONSE_RULE, isHindiLanguage } from "../src/lib/i18n";
 
 const log = createLogger("voice-relay");
 
@@ -88,7 +91,13 @@ const RELAY_PORT = Number(process.env.VOICE_RELAY_PORT || process.env.PORT) || 8
 
 const ASR_PROVIDER = resolveAsrProvider(process.env.VOICE_ASR_PROVIDER);
 const QWEN_ASR_API_KEY = process.env.QWEN_ASR_API_KEY || "";
-const QWEN_ASR_NOISE_THRESHOLD = ASR_PROVIDER === "seed" ? undefined : resolveQwenNoiseThreshold(process.env.QWEN_ASR_NOISE_THRESHOLD, ASR_PROVIDER === "qwen" ? 0.3 : 0.1);
+const SARVAM_API_KEY = process.env.SARVAM_API_KEY?.trim() || "";
+const SARVAM_ASR_MODEL = process.env.SARVAM_ASR_MODEL?.trim() || SARVAM_ASR_DEFAULT_MODEL;
+const SARVAM_ASR_MODE = process.env.SARVAM_ASR_MODE?.trim() || undefined;
+/** For Sarvam this is its VAD threshold (0..1, default 0.3). */
+const QWEN_ASR_NOISE_THRESHOLD = ASR_PROVIDER === "seed" ? undefined
+  : ASR_PROVIDER === "sarvam" ? resolveQwenNoiseThreshold(process.env.SARVAM_ASR_VAD_THRESHOLD, 0.3)
+    : resolveQwenNoiseThreshold(process.env.QWEN_ASR_NOISE_THRESHOLD, ASR_PROVIDER === "qwen" ? 0.3 : 0.1);
 // Qwen packets describe the entire current turn, including revisions and retractions.
 const ASR_TRANSCRIPT_METADATA = ASR_PROVIDER === "seed" ? {} : { transcriptMode: "replace" };
 
@@ -239,6 +248,26 @@ const TTS_RESOURCE_ID = process.env.DOUBAO_TTS_RESOURCE_ID || "seed-tts-2.0";
 const TTS_VOICE_ZH = process.env.DOUBAO_VOICE_ZH || "";
 const TTS_VOICE_EN = process.env.DOUBAO_VOICE_EN || "";
 const TTS_SPEECH_RATE = resolveTtsSpeechRate();
+/**
+ * "volc" (Doubao, Chinese/English voices) or "sarvam" (Bulbul, Indian English
+ * and Indian languages). Defaults to Sarvam when only a Sarvam key is set.
+ */
+const TTS_PROVIDER = (process.env.VOICE_TTS_PROVIDER?.trim().toLowerCase()
+  || (SARVAM_API_KEY && !(TTS_APP_ID && TTS_ACCESS_TOKEN) ? "sarvam" : "volc")) as "volc" | "sarvam";
+if (TTS_PROVIDER !== "volc" && TTS_PROVIDER !== "sarvam") {
+  throw new Error("VOICE_TTS_PROVIDER must be volc or sarvam");
+}
+
+function getSarvamTtsOptions(language?: string): SarvamTtsOptions {
+  return {
+    apiKey: SARVAM_API_KEY,
+    language,
+    speaker: process.env.SARVAM_TTS_SPEAKER?.trim() || undefined,
+    model: process.env.SARVAM_TTS_MODEL?.trim() || undefined,
+    pace: resolveSarvamPace(process.env.SARVAM_TTS_PACE),
+    sampleRate: 24000,
+  };
+}
 
 function getTtsAuth(): TtsAuthConfig {
   return resolveTtsAuthConfig({
@@ -263,12 +292,16 @@ function getTtsOptions(language?: string): TtsSynthesisOptions {
   };
 }
 
-if (!(ASR_PROVIDER !== "seed" ? QWEN_ASR_API_KEY : ASR_API_KEY)) {
-  log.error(`Missing ${ASR_PROVIDER !== "seed" ? "QWEN_ASR_API_KEY" : "DOUBAO_API_KEY"} (required for selected ASR provider)`);
+const ASR_PROVIDER_API_KEY = ASR_PROVIDER === "sarvam" ? SARVAM_API_KEY
+  : ASR_PROVIDER !== "seed" ? QWEN_ASR_API_KEY : ASR_API_KEY;
+if (!ASR_PROVIDER_API_KEY) {
+  log.error(`Missing ${asrApiKeyEnvName(ASR_PROVIDER)} (required for selected ASR provider)`);
   process.exit(1);
 }
-if (!TTS_APP_ID || !TTS_ACCESS_TOKEN) {
-  log.error("Missing DOUBAO_APP_ID or DOUBAO_ACCESS_TOKEN in .env.local (required for TTS)");
+if (TTS_PROVIDER === "sarvam" ? !SARVAM_API_KEY : !TTS_APP_ID || !TTS_ACCESS_TOKEN) {
+  log.error(TTS_PROVIDER === "sarvam"
+    ? "Missing SARVAM_API_KEY (required for Sarvam TTS)"
+    : "Missing DOUBAO_APP_ID or DOUBAO_ACCESS_TOKEN in .env.local (required for TTS)");
   process.exit(1);
 }
 
@@ -780,9 +813,10 @@ async function summarizeQuestion(
 function openStreamingAsr(asrConfig: BigModelAsrConfig, requestId: string) {
   return connectStreamingAsr({
     provider: ASR_PROVIDER,
-    apiKey: ASR_PROVIDER !== "seed" ? QWEN_ASR_API_KEY : ASR_API_KEY,
+    apiKey: ASR_PROVIDER_API_KEY,
     appId: ASR_APP_ID, accessToken: ASR_ACCESS_TOKEN, resourceId: ASR_RESOURCE_ID,
     requestId, config: asrConfig, noiseThreshold: ASR_PROVIDER === "seed" ? undefined : QWEN_ASR_NOISE_THRESHOLD,
+    sarvamModel: SARVAM_ASR_MODEL, sarvamMode: SARVAM_ASR_MODE,
   });
 }
 
@@ -793,11 +827,16 @@ const wss = new WebSocketServer({
   maxPayload: RELAY_MAX_PAYLOAD_BYTES,
   verifyClient: ({ req }: { req: import("node:http").IncomingMessage }) => isAllowedOrigin(req),
 });
-log.info(`ASR: provider=${ASR_PROVIDER}, model/resource=${ASR_PROVIDER === "qwen" ? QWEN_ASR_MODEL : ASR_PROVIDER === "qwen-audio" ? QWEN_AUDIO_ASR_MODEL : ASR_RESOURCE_ID}`);
+log.info(`ASR: provider=${ASR_PROVIDER}, model/resource=${ASR_PROVIDER === "sarvam" ? SARVAM_ASR_MODEL : ASR_PROVIDER === "qwen" ? QWEN_ASR_MODEL : ASR_PROVIDER === "qwen-audio" ? QWEN_AUDIO_ASR_MODEL : ASR_RESOURCE_ID}`);
 log.info(`ASR VAD: silence=${ASR_END_WINDOW_MS}ms${ASR_PROVIDER === "seed" ? `, force_to_speech=${ASR_FORCE_SPEECH_MS}ms` : `, noise_threshold=${QWEN_ASR_NOISE_THRESHOLD}`}`);
 log.info(`ASR final coalescing: normal=${ASR_FINAL_COALESCE_MS}ms, long=${ASR_LONG_FINAL_COALESCE_MS}ms, quiet=${ASR_PENDING_FINAL_QUIET_MS}ms, active_speech_hold=${ASR_ACTIVE_SPEECH_HOLD_MS}ms, max_active_hold=${ASR_PROVIDER === "seed" ? `${ASR_MAX_ACTIVE_SPEECH_HOLD_MS}ms` : "disabled"}, session_max_speech=${ASR_PROVIDER === "seed" ? `${ASR_SESSION_MAX_CONTINUOUS_SPEECH_MS}ms` : "disabled"}, stuck_rotate=${ASR_STUCK_TEXT_ROTATE_MS}ms, interim_stall_commit=${ASR_INTERIM_STALL_COMMIT_MS}ms`);
-const ttsAuthResolved = getTtsAuth();
-log.info(`TTS: resource=${ttsAuthResolved.resourceId}, auth=AppId+AccessKey(${ttsAuthResolved.appId})`);
+if (TTS_PROVIDER === "sarvam") {
+  const sarvamTts = getSarvamTtsOptions();
+  log.info(`TTS: provider=sarvam, model=${sarvamTts.model || "bulbul:v3"}, speaker=${sarvamTts.speaker || "shubh"}`);
+} else {
+  const ttsAuthResolved = getTtsAuth();
+  log.info(`TTS: provider=volc, resource=${ttsAuthResolved.resourceId}, auth=AppId+AccessKey(${ttsAuthResolved.appId})`);
+}
 if (VISION_LLM_API_KEY) {
   log.info(
     `Vision LLM: ${VISION_LLM_MODEL}${VISION_LLM_RETRY_MODEL !== VISION_LLM_MODEL ? ` (retry: ${VISION_LLM_RETRY_MODEL})` : ""}, max_tokens=${VISION_LLM_MAX_TOKENS}`,
@@ -1716,7 +1755,10 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
       }));
     };
     try {
-      for await (const event of synthesizeSpeech(text, auth, ttsOpts, abortController.signal)) {
+      const ttsStream = TTS_PROVIDER === "sarvam"
+        ? synthesizeSarvamSpeech(text, getSarvamTtsOptions(ctx.language), abortController.signal)
+        : synthesizeSpeech(text, auth, ttsOpts, abortController.signal);
+      for await (const event of ttsStream) {
         if (abortController.signal.aborted) break;
         if (browserWs.readyState !== WebSocket.OPEN) break;
 
@@ -2105,13 +2147,16 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
       recentInterviewerResponses: recentAgentResponses.slice(-3),
       latestInterviewerPrompt: latestAnsweredExchange?.interviewer,
       latestParticipantAnswer: latestAnsweredExchange?.participant,
-      forceLanguage: userLangSamples.length > 0 ? (isZh ? "zh" : "en") : undefined,
+      // Hindi interviews get HINDI_RESPONSE_RULE instead of an English/Chinese lock.
+      forceLanguage: isHindiLanguage(ctx.language) ? undefined
+        : userLangSamples.length > 0 ? (isZh ? "zh" : "en") : undefined,
       isLastQuestion: followBudgetCtx.isLastQuestion,
     };
 
-    const prompt = bt(isZh, isCodingOrWhiteboard
+    const basePrompt = bt(isZh, isCodingOrWhiteboard
       ? PROMPTS.response.codingWb(promptParams)
       : PROMPTS.response.normal(promptParams));
+    const prompt = isHindiLanguage(ctx.language) ? `${basePrompt}\n\n${HINDI_RESPONSE_RULE}` : basePrompt;
 
     const maxTokens = getMaxTokensForQuestion(currentQ.type);
     const startMs = Date.now();

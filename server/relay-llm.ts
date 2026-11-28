@@ -11,6 +11,9 @@ const log = createLogger("relay-llm");
 
 export const RELAY_LLM_PRIMARY_MODEL = "gemini-3.1-flash-lite";
 export const RELAY_LLM_FALLBACK_MODEL = "abab6.5s-chat";
+/** Sarvam's chat model tuned for voice agents (32K context). */
+export const SARVAM_LLM_MODEL = "sarvam-105b-conversations";
+export const SARVAM_LLM_BASE_URL = "https://api.sarvam.ai/v1";
 
 interface RelayLlmEndpoint {
   model: string;
@@ -18,6 +21,8 @@ interface RelayLlmEndpoint {
   apiKey: string;
   baseUrl: string;
   useGemini: boolean;
+  /** Extra request fields for OpenAI-compatible providers. */
+  extraBody?: Record<string, unknown>;
 }
 
 let cachedChain: RelayLlmEndpoint[] | null = null;
@@ -42,7 +47,22 @@ function usesGemini(model: string): boolean {
   return model.toLowerCase().startsWith("gemini");
 }
 
+function isSarvamProvider(): boolean {
+  return process.env.RELAY_LLM_PROVIDER?.trim().toLowerCase() === "sarvam";
+}
+
 function resolvePrimaryEndpoint(): RelayLlmEndpoint {
+  if (isSarvamProvider()) {
+    return {
+      model: process.env.RELAY_LLM_MODEL?.trim() || SARVAM_LLM_MODEL,
+      temperature: parseTemperature(),
+      apiKey: process.env.RELAY_LLM_API_KEY?.trim() || process.env.SARVAM_API_KEY?.trim() || "",
+      baseUrl: process.env.RELAY_LLM_BASE_URL?.trim() || SARVAM_LLM_BASE_URL,
+      useGemini: false,
+      // Reasoning would spend the small reply budget and add seconds of delay.
+      extraBody: { reasoning_effort: null },
+    };
+  }
   const model = process.env.RELAY_LLM_MODEL?.trim() || RELAY_LLM_PRIMARY_MODEL;
   const useGemini = usesGemini(model);
   const apiKey = useGemini
@@ -138,7 +158,7 @@ function logConfig(chain: RelayLlmEndpoint[]): void {
   const primary = chain[0]!;
   if (!primary.apiKey && !chain[1]?.apiKey) {
     log.warn(
-      "Relay LLM: no API key configured (set GEMINI_API_KEY, MINIMAX_API_KEY, or RELAY_LLM_API_KEY)",
+      "Relay LLM: no API key configured (set GEMINI_API_KEY, MINIMAX_API_KEY, SARVAM_API_KEY with RELAY_LLM_PROVIDER=sarvam, or RELAY_LLM_API_KEY)",
     );
     return;
   }
@@ -192,6 +212,11 @@ async function callGemini(
   return text.trim();
 }
 
+/** Drop any <think>…</think> block a reasoning model puts before its answer. */
+export function stripReasoning(content: string): string {
+  return content.replace(/<think>[\s\S]*?<\/think>/gi, "").replace(/^[\s\S]*<\/think>/i, "").trim();
+}
+
 async function callOpenAICompatible(
   endpoint: RelayLlmEndpoint,
   prompt: string,
@@ -208,6 +233,7 @@ async function callOpenAICompatible(
       messages: [{ role: "user", content: prompt }],
       temperature: endpoint.temperature,
       max_tokens: maxTokens,
+      ...endpoint.extraBody,
     }),
   });
 
@@ -217,7 +243,7 @@ async function callOpenAICompatible(
   }
 
   const data = await res.json();
-  return data.choices?.[0]?.message?.content?.trim() || "";
+  return stripReasoning(data.choices?.[0]?.message?.content || "");
 }
 
 async function callEndpoint(
