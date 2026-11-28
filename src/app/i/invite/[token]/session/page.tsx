@@ -15,7 +15,7 @@ import { buildSessionResumeState } from "@/lib/session-resume";
 import { trpc } from "@/lib/trpc/client";
 import dynamic from "next/dynamic";
 import { useParams, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const ChatInterface = dynamic(
   () => import("@/components/session/chat-interface").then((m) => m.ChatInterface),
@@ -47,6 +47,20 @@ export default function InviteSessionPage() {
     { retry: false },
   );
 
+  // The participant cookie is what lets this browser save answers and get a
+  // voice relay ticket. It is only issued by createFromInvite, which the invite
+  // landing page skips when the session already exists (reopened link, another
+  // device, expired cookie). Re-issue it here; for an existing session the
+  // mutation just returns it, so this never creates a second session.
+  const ensureAccess = trpc.session.createFromInvite.useMutation();
+  const accessRequested = useRef(false);
+  const existingSession = (candidate.data as { session?: { status?: string } } | undefined)?.session;
+  useEffect(() => {
+    if (accessRequested.current || !existingSession || existingSession.status === "COMPLETED") return;
+    accessRequested.current = true;
+    ensureAccess.mutate({ inviteToken: token });
+  }, [existingSession, ensureAccess, token]);
+
   useEffect(() => {
     if (candidate.isError) {
       router.replace(`/i/invite/${token}`);
@@ -67,6 +81,11 @@ export default function InviteSessionPage() {
   const interview = (candidate.data as any).interview;
 
   if (!session) {
+    return <PreparingScreen />;
+  }
+
+  // Wait for the participant cookie before the interview needs it.
+  if (onboardingDone && ensureAccess.isPending) {
     return <PreparingScreen />;
   }
 
