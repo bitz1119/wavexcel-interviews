@@ -246,6 +246,12 @@ cd ~/wavexcel-interviews && docker run --rm --network host -v "$PWD":/app -w /ap
 It prints the demo login. It talks to Supabase on the server itself
 (`127.0.0.1:8000`).
 
+Or from GitHub, without logging in to the server: **Actions → Seed demo accounts →
+Run workflow**, type `SEED`. It uses the `DEPLOY_*` secrets, pulls `main` on the
+server and runs the same seed. The log never shows passwords (the repo is public):
+set `DEMO_PASSWORD` and `DEMO_STUDENT_PASSWORD` as repo secrets to choose them,
+or read the random ones from `~/wavexcel-demo-logins.txt` on the server.
+
 ---
 
 ## Day-to-day
