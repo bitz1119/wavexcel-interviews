@@ -84,3 +84,28 @@ test("relay startup buffering keeps the newest audio within its bound", () => {
   bufferMicAudioChunk(pending, "three", 2);
   assert.deepEqual(pending, ["two", "three"]);
 });
+
+test("voice activity detector needs sustained voice, ignores the echo window and silence", async () => {
+  const { createVoiceActivityDetector, micChunkRms } = await import("../src/lib/voice/mic-audio");
+  const tone = (amp: number) => {
+    const a = new Float32Array(MIC_AUDIO_CHUNK_SAMPLES);
+    for (let i = 0; i < a.length; i++) a[i] = amp * Math.sin(i / 5);
+    return a;
+  };
+  assert.equal(micChunkRms(new Float32Array(16)), 0);
+  assert.ok(Math.abs(micChunkRms(tone(0.2)) - 0.2 / Math.SQRT2) < 0.01);
+
+  const chunkMs = (MIC_AUDIO_CHUNK_SAMPLES / MIC_AUDIO_SAMPLE_RATE) * 1000; // 64ms
+  const quiet = createVoiceActivityDetector();
+  for (let i = 0; i < 100; i++) quiet.push(tone(0.01));
+  assert.equal(quiet.detected, false, "background noise is not voice");
+
+  const echo = createVoiceActivityDetector({ ignoreFirstMs: 600 });
+  for (let i = 0; i * chunkMs < 600; i++) echo.push(tone(0.3));
+  assert.equal(echo.detected, false, "prompt echo is ignored");
+
+  const voice = createVoiceActivityDetector();
+  const needed = Math.ceil(400 / chunkMs);
+  for (let i = 0; i < needed - 1; i++) assert.equal(voice.push(tone(0.2)), false);
+  assert.equal(voice.push(tone(0.2)), true, "400ms of voice is enough");
+});

@@ -26,6 +26,7 @@ import {
 import { cn } from "@/lib/utils";
 import {
     bufferMicAudioChunk,
+    createVoiceActivityDetector,
     encodeMicAudioChunk,
     MIC_AUDIO_CHUNK_SAMPLES,
 } from "@/lib/voice/mic-audio";
@@ -429,6 +430,12 @@ function CameraCheck({
 type MicPhase = "idle" | "requesting" | "playing" | "connecting" | "listening" | "analyzing" | "confirm";
 const MIC_TEST_ECHO_SETTLE_MS = 200;
 const MIC_TEST_INITIAL_ECHO_IGNORE_MS = 600;
+/** After the local level check hears a voice, how long to wait for a transcript before passing anyway. */
+const MIC_TEST_ASR_GRACE_MS = 3000;
+/** Listening window when speech recognition is unavailable and only the level check runs. */
+const MIC_TEST_LOCAL_ONLY_TIMEOUT_MS = 12000;
+/** Marker passed to analyzeResponse when the voice was heard but not transcribed. */
+const MIC_TEST_VOICE_HEARD = "(voice detected)";
 
 function normalizeMicTestText(text: string): string {
   return text
@@ -492,6 +499,7 @@ function MicCheck({ done, onDone, language, allowSkip = true }: { done: boolean;
   const [showSkipDialog, setShowSkipDialog] = useState(false);
   const [skipped, setSkipped] = useState(false);
   const [transcript, setTranscript] = useState("");
+  const [micLevel, setMicLevel] = useState(0);
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const audioObjectUrlRef = useRef<string | null>(null);
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -586,6 +594,7 @@ function MicCheck({ done, onDone, language, allowSkip = true }: { done: boolean;
   const startListening = useCallback(() => {
     setPhase("connecting");
     setTranscript("");
+    setMicLevel(0);
 
     let lastAsrText = "";
     let handled = false;
@@ -593,12 +602,20 @@ function MicCheck({ done, onDone, language, allowSkip = true }: { done: boolean;
     let captureStartedAt = 0;
     let micReady = false;
     let relayReady = false;
+    // Speech recognition is the preferred proof, but the relay may be missing
+    // (not deployed, no ASR keys) or may not transcribe a short phrase. A local
+    // level check on the same audio confirms the microphone either way.
+    let relayFailed = false;
+    let voiceGraceTimer: number | null = null;
+    const vad = createVoiceActivityDetector({ ignoreFirstMs: MIC_TEST_INITIAL_ECHO_IGNORE_MS });
     const pendingAudio: string[] = [];
 
     const markListeningReady = () => {
-      if (handled || !micReady || !relayReady) return;
+      if (handled || !micReady || (!relayReady && !relayFailed)) return;
       setPhase("listening");
     };
+
+    const bestResult = () => lastAsrText || (vad.detected ? MIC_TEST_VOICE_HEARD : "");
 
     const flushPendingAudio = () => {
       const connector = relayConnectorRef.current;
@@ -613,6 +630,10 @@ function MicCheck({ done, onDone, language, allowSkip = true }: { done: boolean;
       if (handled) return;
       handled = true;
       pendingAudio.length = 0;
+      if (voiceGraceTimer !== null) {
+        window.clearTimeout(voiceGraceTimer);
+        voiceGraceTimer = null;
+      }
       if (listenTimeoutRef.current !== null) {
         window.clearTimeout(listenTimeoutRef.current);
         listenTimeoutRef.current = null;
@@ -633,6 +654,38 @@ function MicCheck({ done, onDone, language, allowSkip = true }: { done: boolean;
       } else {
         analyzeResponse("");
       }
+    };
+
+    /** Relay gone for good: pass on what we have, or keep listening with the level check alone. */
+    const relayDown = () => {
+      if (handled || relayFailed) return;
+      const result = bestResult();
+      if (result) {
+        finish(result);
+        return;
+      }
+      relayFailed = true;
+      pendingAudio.length = 0;
+      relayConnectorRef.current?.close();
+      relayConnectorRef.current = null;
+      if (listenTimeoutRef.current !== null) window.clearTimeout(listenTimeoutRef.current);
+      listenTimeoutRef.current = window.setTimeout(() => {
+        listenTimeoutRef.current = null;
+        if (!handled) finish(bestResult());
+      }, MIC_TEST_LOCAL_ONLY_TIMEOUT_MS);
+      markListeningReady();
+    };
+
+    const onLocalVoice = () => {
+      if (handled) return;
+      if (relayFailed) {
+        finish(MIC_TEST_VOICE_HEARD);
+        return;
+      }
+      voiceGraceTimer = window.setTimeout(() => {
+        voiceGraceTimer = null;
+        if (!handled) finish(bestResult());
+      }, MIC_TEST_ASR_GRACE_MS);
     };
 
     const startMicCapture = async () => {
@@ -690,6 +743,10 @@ function MicCheck({ done, onDone, language, allowSkip = true }: { done: boolean;
         worklet.port.onmessage = (e) => {
           if (handled) return;
           const input = e.data as Float32Array;
+          const wasDetected = vad.detected;
+          if (vad.push(input) && !wasDetected) onLocalVoice();
+          setMicLevel(vad.level);
+          if (relayFailed || handled) return;
           const hex = encodeMicAudioChunk(input);
           const connector = relayConnectorRef.current;
           if (!connector?.isReady) {
@@ -755,7 +812,7 @@ function MicCheck({ done, onDone, language, allowSkip = true }: { done: boolean;
           if (activeConnector.canFailover) {
             void activeConnector.failover("mic test relay disconnected");
           } else {
-            finish(lastAsrText);
+            relayDown();
           }
         } else if (msg.type === "error") {
           const message = (msg.message as string) || "";
@@ -765,13 +822,13 @@ function MicCheck({ done, onDone, language, allowSkip = true }: { done: boolean;
           ) {
             return;
           }
-          finish(lastAsrText);
+          relayDown();
         } else if (msg.type === "timeout") {
-          finish(lastAsrText);
+          relayDown();
         }
       },
       onPermanentFailure: () => {
-        if (!handled) finish(lastAsrText);
+        relayDown();
       },
     });
 
@@ -781,12 +838,12 @@ function MicCheck({ done, onDone, language, allowSkip = true }: { done: boolean;
     // being lost and makes "Listening" mean the whole pipeline is ready.
     void startMicCapture();
     void connector.connect().catch(() => {
-      if (!handled) finish(lastAsrText);
+      relayDown();
     });
 
     listenTimeoutRef.current = window.setTimeout(() => {
       listenTimeoutRef.current = null;
-      if (!handled) finish(lastAsrText);
+      if (!handled) finish(bestResult());
     }, 25000);
   }, [analyzeResponse, stopTtsPlayback]);
 
@@ -951,6 +1008,19 @@ function MicCheck({ done, onDone, language, allowSkip = true }: { done: boolean;
                   <div className="h-2 w-2 animate-pulse rounded-full bg-destructive" />
                   <span className="text-[11px] font-medium text-destructive">Listening...</span>
                 </div>
+                <div
+                  className="h-1.5 w-28 overflow-hidden rounded-full bg-muted-foreground/20"
+                  role="meter"
+                  aria-label="Microphone level"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.round(Math.min(1, micLevel * 8) * 100)}
+                >
+                  <div
+                    className="h-full rounded-full bg-primary transition-[width] duration-75"
+                    style={{ width: `${Math.min(1, micLevel * 8) * 100}%` }}
+                  />
+                </div>
                 {transcript && (
                   <span className="line-clamp-2 max-w-[10rem] text-center text-[10px] leading-tight text-foreground/80">
                     &quot;{transcript}&quot;
@@ -1032,7 +1102,7 @@ function MicCheck({ done, onDone, language, allowSkip = true }: { done: boolean;
             {phase === "analyzing" &&
               "Checking your response..."}
             {phase === "confirm" && !done && allowSkip &&
-              "We couldn't detect your voice. Try again, or "}
+              "We couldn't hear you. Check that the right microphone is selected and not muted, then try again, or "}
             {phase === "confirm" && !done && allowSkip && (
               <button type="button" className="font-medium text-primary hover:underline" onClick={() => setShowSkipDialog(true)}>
                 skip this step
@@ -1040,7 +1110,7 @@ function MicCheck({ done, onDone, language, allowSkip = true }: { done: boolean;
             )}
             {phase === "confirm" && !done && allowSkip && "."}
             {phase === "confirm" && !done && !allowSkip &&
-              "We couldn't detect your voice. Please try again."}
+              "We couldn't hear you. Check that the right microphone is selected and not muted, then try again."}
             {done &&
               "Audio test passed. Your speaker and microphone are working."}
           </p>
