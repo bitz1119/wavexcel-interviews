@@ -206,6 +206,7 @@ export function Sidebar({
   const projectNavigation = [
     { name: t("sidebar.dashboard"), href: "/dashboard", icon: LayoutDashboard },
     { name: t("sidebar.subjects"), href: "/subjects", icon: GraduationCap },
+    { name: t("sidebar.readiness"), href: "/readiness", icon: Gauge },
     { name: t("sidebar.interviews"), href: "/interviews", icon: MessageSquare },
     { name: t("sidebar.practices"), href: "/practices", icon: BrainCircuit },
     { name: t("sidebar.sessions"), href: "/candidates", icon: PlayCircle },

@@ -157,6 +157,7 @@ export function Header({ sidebarToggle }: { sidebarToggle?: React.ReactNode }) {
   const SEGMENT_LABELS: Record<string, string> = {
     dashboard: t("header.dashboard"),
     subjects: t("header.subjects"),
+    readiness: t("header.readiness"),
     interviews: t("header.interviews"),
     new: t("header.newInterview"),
     edit: t("header.content"),
