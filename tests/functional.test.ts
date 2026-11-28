@@ -413,12 +413,26 @@ test("live captions stay visible while drafts pulse across pending and resumed s
   assert.ok(caption && live);
   // Sample through both processing/listening transitions: the same DOM nodes
   // remain visible while the draft pulses continuously across provider updates.
-  for (let i = 0; i < 32; i++) {
-    assert.equal(await caption.evaluate(el => el.isConnected && el.getBoundingClientRect().height > 0), true);
-    assert.equal(await live.evaluate(el => el.isConnected && getComputedStyle(el).animationName === "pulse"), true);
-    assert.equal((await caption.textContent())?.includes("My earlier answer"), false, "current draft must take priority over a previous user turn");
+  // The scripted draft lasts ~2.3s before the final commit; sample until the
+  // draft is committed (one browser round-trip per sample) instead of a fixed
+  // count, so slower CI machines don't sample past the commit.
+  let samples = 0;
+  for (let i = 0; i < 60; i++) {
+    type Sample = { captionVisible: boolean; liveVisible: boolean; livePulse: boolean; captionText: string };
+    const s: Sample = await page.evaluate(([c, l]): Sample => ({
+      captionVisible: c.isConnected && c.getBoundingClientRect().height > 0,
+      liveVisible: l.isConnected && l.getBoundingClientRect().height > 0,
+      livePulse: l.isConnected && getComputedStyle(l).animationName === "pulse",
+      captionText: c.textContent ?? "",
+    }), [caption, live] as const);
+    if (!s.liveVisible) break;
+    samples++;
+    assert.equal(s.captionVisible, true, "caption stays visible while the draft is live");
+    assert.equal(s.livePulse, true, "draft pulses while live");
+    assert.equal(s.captionText.includes("My earlier answer"), false, "current draft must take priority over a previous user turn");
     await delay(60);
   }
+  assert.ok(samples >= 10, `expected the live draft to stay visible across updates (saw ${samples} samples)`);
   await page.getByTestId("live-user-transcript").waitFor({ state: "hidden", timeout: 3_000 });
   assert.equal(await caption.evaluate(el => el.isConnected), true, "caption must survive final commit");
   const final = "I start by understanding the problem. Then I define success and test scalability.";
