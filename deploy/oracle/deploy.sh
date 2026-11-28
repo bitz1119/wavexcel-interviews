@@ -70,14 +70,19 @@ docker compose ${PROFILES[@]+"${PROFILES[@]}"} build --pull
 log "Starting new containers"
 docker compose ${PROFILES[@]+"${PROFILES[@]}"} up -d --remove-orphans
 
-# Caddy keeps the Caddyfile it started with: the file is bind-mounted, and the
-# checkout replaces it with a new file. Recreate Caddy when the config changed
-# (a second or two of downtime, only on deploys that change routes).
+# Caddy reads the Caddyfile only at startup. Reload it gracefully on every
+# deploy so route changes (for example /ws/voice) take effect without dropping
+# connections. If the mounted file is stale (git replaced it under a
+# single-file bind mount), recreate Caddy instead.
 running_caddy="$(docker compose exec -T caddy cat /etc/caddy/Caddyfile 2>/dev/null | sha256sum | cut -d' ' -f1 || true)"
 wanted_caddy="$(sha256sum Caddyfile | cut -d' ' -f1)"
 if [ "$running_caddy" != "$wanted_caddy" ]; then
-  log "Caddyfile changed: recreating Caddy"
+  log "Caddyfile mount is stale: recreating Caddy"
   docker compose up -d --no-deps --force-recreate caddy
+else
+  log "Reloading Caddy config"
+  docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile \
+    || { echo "Caddy reload failed; recreating Caddy" >&2; docker compose up -d --no-deps --force-recreate caddy; }
 fi
 
 log "Waiting for the web app"
