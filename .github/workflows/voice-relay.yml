@@ -1,0 +1,133 @@
+name: Configure voice relay
+
+# Manual only: Actions → "Configure voice relay" → Run workflow.
+# Copies realtime keys from repo secrets into deploy/oracle/.env on the server
+# and redeploys the commit that is already live, which starts the relay
+# (deploy.sh adds the "voice" profile once a key is present).
+#
+# Secrets (set one option):
+#   OpenAI:       OPENAI_API_KEY   (optional OPENAI_REALTIME_MODEL, default gpt-realtime)
+#   Azure OpenAI: AZURE_OPENAI_ENDPOINT + AZURE_OPENAI_API_KEY
+#                 (optional AZURE_OPENAI_DEPLOYMENT, default gpt-realtime)
+# Keys never appear in the log; .env is backed up before it is changed.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Shares the deploy lock so it never runs alongside a deploy.
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  configure:
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 40
+    steps:
+      - name: Check secrets
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          AZURE_OPENAI_ENDPOINT: ${{ secrets.AZURE_OPENAI_ENDPOINT }}
+          AZURE_OPENAI_API_KEY: ${{ secrets.AZURE_OPENAI_API_KEY }}
+        run: |
+          if [ -n "$AZURE_OPENAI_ENDPOINT" ] && [ -n "$AZURE_OPENAI_API_KEY" ]; then
+            echo "Using Azure OpenAI"
+          elif [ -n "$OPENAI_API_KEY" ]; then
+            echo "Using OpenAI"
+          else
+            echo "::error title=No realtime key::Add the OPENAI_API_KEY secret (or AZURE_OPENAI_ENDPOINT + AZURE_OPENAI_API_KEY) and run again."
+            exit 1
+          fi
+
+      - name: Set up SSH
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts && chmod 644 ~/.ssh/known_hosts
+
+      - name: Write keys and redeploy on the server
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USER_NAME: ${{ secrets.DEPLOY_USER }}
+          REPO_DIR: ${{ vars.DEPLOY_PATH || '~/wavexcel-interviews' }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_REALTIME_MODEL: ${{ secrets.OPENAI_REALTIME_MODEL }}
+          AZURE_OPENAI_ENDPOINT: ${{ secrets.AZURE_OPENAI_ENDPOINT }}
+          AZURE_OPENAI_API_KEY: ${{ secrets.AZURE_OPENAI_API_KEY }}
+          AZURE_OPENAI_DEPLOYMENT: ${{ secrets.AZURE_OPENAI_DEPLOYMENT }}
+        run: |
+          cat > remote.sh <<'EOF'
+          set -euo pipefail
+          umask 077
+          cd "${REPO_DIR/#\~/$HOME}"
+          REPO="$PWD"
+          ENV_FILE="$REPO/deploy/oracle/.env"
+          [ -f "$ENV_FILE" ] || { echo "::error::$ENV_FILE is missing (see docs/DEPLOY_ORACLE.md)"; exit 1; }
+          cp -p "$ENV_FILE" "$ENV_FILE.bak.$(date +%Y%m%d%H%M%S)"
+
+          # Replace KEY=... in .env, or append it. Values are passed through the
+          # environment, never through sed patterns.
+          upsert() {
+            local key="$1" tmp
+            tmp="$(mktemp)"
+            UPSERT_KEY="$key" UPSERT_VAL="$2" awk '
+              BEGIN { k = ENVIRON["UPSERT_KEY"]; v = ENVIRON["UPSERT_VAL"]; done = 0 }
+              index($0, k "=") == 1 { if (!done) { print k "=" v; done = 1 } ; next }
+              { print }
+              END { if (!done) print k "=" v }
+            ' "$ENV_FILE" > "$tmp"
+            cat "$tmp" > "$ENV_FILE" && rm -f "$tmp"
+            echo "Set $key"
+          }
+
+          for k in OPENAI_API_KEY OPENAI_REALTIME_MODEL AZURE_OPENAI_ENDPOINT AZURE_OPENAI_API_KEY AZURE_OPENAI_DEPLOYMENT; do
+            v="${!k:-}"
+            [ -n "$v" ] && upsert "$k" "$v"
+          done
+
+          # The relay and the web app must share SESSION_TOKEN_SECRET (32+ chars).
+          current="$(grep -E '^SESSION_TOKEN_SECRET=' "$ENV_FILE" | tail -1 | cut -d= -f2- || true)"
+          if [ "${#current}" -lt 32 ]; then
+            upsert SESSION_TOKEN_SECRET "$(openssl rand -hex 32)"
+          fi
+
+          SHA="$(git rev-parse HEAD)"
+          echo "Redeploying the live commit ${SHA:0:7} with the voice relay"
+          REPO_DIR="$REPO" bash "$REPO/deploy/oracle/deploy.sh" "$SHA"
+
+          cd "$REPO/deploy/oracle"
+          echo "Waiting for the relay"
+          for _ in $(seq 1 24); do
+            state="$(docker compose --profile voice ps --format '{{.State}}' relay 2>/dev/null || true)"
+            [ "$state" = "running" ] && break
+            sleep 5
+          done
+          docker compose --profile voice ps relay
+          sleep 5
+          # Startup lines only: provider, model, voice. No keys are logged.
+          docker compose --profile voice logs --tail=20 relay | grep -iE 'listening|provider|asr|error|missing' || true
+          [ "$state" = "running" ] || { echo "::error::The relay is not running"; exit 1; }
+          if docker compose --profile voice logs --tail=50 relay | grep -qE 'Missing realtime credentials|Relay auth is not configured'; then
+            echo "::error::The relay is not configured correctly"; exit 1
+          fi
+          echo "Voice relay is up behind wss://<APP_DOMAIN>/ws/openai-voice"
+          EOF
+          {
+            for k in REPO_DIR OPENAI_API_KEY OPENAI_REALTIME_MODEL AZURE_OPENAI_ENDPOINT AZURE_OPENAI_API_KEY AZURE_OPENAI_DEPLOYMENT; do
+              printf 'export %s=%q\n' "$k" "${!k}"
+            done
+            cat remote.sh
+          } | ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes \
+                -o ServerAliveInterval=30 -o ServerAliveCountMax=10 \
+                "$USER_NAME@$HOST" 'bash -s'
+
+      - name: Remove SSH key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
