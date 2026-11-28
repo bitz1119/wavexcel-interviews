@@ -5,6 +5,9 @@ import { UnsafeUrlError, readBodyLimited } from "@/lib/ssrf-guard";
 import { publicRateLimit } from "@/lib/public-rate-limit";
 import * as cheerio from "cheerio";
 
+/** AI and network calls can be slow; lets hosts such as Vercel allow up to 5 minutes. */
+export const maxDuration = 300;
+
 const log = createLogger("api/ai/extract-text");
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports

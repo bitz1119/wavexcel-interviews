@@ -18,6 +18,9 @@ import {
   type VoiceSavePayload,
 } from "./logic";
 
+/** AI and network calls can be slow; lets hosts such as Vercel allow up to 5 minutes. */
+export const maxDuration = 300;
+
 const log = createLogger("api/voice/save");
 const voiceSaveOps: VoiceSaveOps = {
   async insertMessages(sessionId, messages) {

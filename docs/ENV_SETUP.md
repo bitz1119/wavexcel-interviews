@@ -68,6 +68,12 @@ to the web app. Pick **one** option.
 npm run dev:openai-voice
 ```
 
+**Hindi voice interviews need this option.** Interviews whose language is
+Hindi always try the Azure relay first, because Doubao (Option B) has no Hindi
+voice. Keep `VOICE_ASR_PRIMARY=openai` so Hindi speech is transcribed by
+OpenAI with the language pinned to Hindi. Chat interviews, reports and practice
+coaching work in Hindi with any AI provider from Level 1.
+
 ### Option B — ByteDance Volcengine "Doubao" (default upstream setup)
 
 Best voice quality in the original project, but it needs a Volcengine
@@ -143,6 +149,14 @@ you add AI keys. The script refuses to run against a non-local database unless
 ---
 
 ## Production checklist
+
+Deploying on Vercel? Follow [DEPLOY_VERCEL.md](DEPLOY_VERCEL.md). It covers the
+web app on Vercel, hosted Supabase, and the voice relay on Railway, Render or
+Fly.io.
+
+Want everything on one free server? [DEPLOY_ORACLE.md](DEPLOY_ORACLE.md) runs
+the web app, voice relay, HTTPS and self-hosted Supabase on Oracle Cloud's
+Always Free tier (`deploy/oracle/`).
 
 - Use a **hosted Supabase project** and run the migrations (`npx supabase@2 db push`).
 - `NEXT_PUBLIC_APP_URL` and relay URLs must be `https://` / `wss://`.

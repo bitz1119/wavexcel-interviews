@@ -83,7 +83,8 @@ process.on("unhandledRejection", (reason) => {
 
 // ── Configuration ───────────────────────────────────────────────────
 
-const RELAY_PORT = Number(process.env.VOICE_RELAY_PORT) || 8766;
+// PORT is what hosts such as Railway, Render and Fly.io assign.
+const RELAY_PORT = Number(process.env.VOICE_RELAY_PORT || process.env.PORT) || 8766;
 
 const ASR_PROVIDER = resolveAsrProvider(process.env.VOICE_ASR_PROVIDER);
 const QWEN_ASR_API_KEY = process.env.QWEN_ASR_API_KEY || "";

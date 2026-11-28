@@ -14,6 +14,9 @@ import { buildPrepFollowUpPrompt } from "@/lib/ai/prompts/prep";
 import { getProvider, REPORT_MODEL } from "@/lib/ai/registry";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 
+/** AI and network calls can be slow; lets hosts such as Vercel allow up to 5 minutes. */
+export const maxDuration = 300;
+
 type RawFollowUp = {
   shouldContinue?: boolean;
   nextPrompt?: string;

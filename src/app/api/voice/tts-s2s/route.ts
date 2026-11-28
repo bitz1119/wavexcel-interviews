@@ -1,4 +1,5 @@
 import { isAbortError } from "@/lib/abort-error";
+import { isHindiLanguage } from "@/lib/i18n";
 import { createLogger } from "@/lib/logger";
 import { NextResponse } from "next/server";
 import { publicRateLimit } from "@/lib/public-rate-limit";
@@ -12,6 +13,9 @@ import {
     type TtsSynthesisOptions,
 } from "../../../../../server/volcengine-tts";
 import { synthesizeCoachAudio } from "./synthesize";
+
+/** AI and network calls can be slow; lets hosts such as Vercel allow up to 5 minutes. */
+export const maxDuration = 300;
 
 const log = createLogger("api/voice/tts-s2s");
 
@@ -159,6 +163,12 @@ export async function POST(req: Request) {
   }
   if (rawText.length > MAX_TTS_CHARS) {
     return NextResponse.json({ error: "Text too long" }, { status: 413 });
+  }
+
+  // Doubao has no Hindi voice; an English speaker reading Devanagari is
+  // unintelligible. 204 tells the client to use the browser's hi-IN voice.
+  if (isHindiLanguage(language)) {
+    return new NextResponse(null, { status: 204 });
   }
 
   if (

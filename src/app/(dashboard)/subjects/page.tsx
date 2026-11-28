@@ -54,6 +54,12 @@ const DEPARTMENT_ICONS: Record<string, LucideIcon> = {
 const MAX_SUBJECTS = 8;
 const QUESTION_COUNTS = [2, 3, 4, 5, 6];
 
+type InterviewLanguage = "en" | "hi";
+const INTERVIEW_LANGUAGES: { value: InterviewLanguage; label: string }[] = [
+  { value: "en", label: "English" },
+  { value: "hi", label: "हिन्दी" },
+];
+
 export default function SubjectLibraryPage() {
   const router = useRouter();
   const { toast } = useToast();
@@ -66,6 +72,7 @@ export default function SubjectLibraryPage() {
   const [level, setLevel] = useState<SubjectLevel>(2);
   const [perSubject, setPerSubject] = useState(4);
   const [title, setTitle] = useState("");
+  const [language, setLanguage] = useState<InterviewLanguage>("en");
 
   const createFromSubjects = trpc.interview.createFromSubjects.useMutation({
     onSuccess: (interview) => {
@@ -123,6 +130,7 @@ export default function SubjectLibraryPage() {
       questionsPerSubject: perSubject,
       title: title.trim() || undefined,
       projectId: currentProject?.id ?? undefined,
+      language,
     });
   };
 
@@ -312,6 +320,35 @@ export default function SubjectLibraryPage() {
                 </button>
               ))}
             </div>
+          </fieldset>
+
+          <fieldset className="space-y-2">
+            <legend className="text-sm font-medium">Interview language</legend>
+            <div className="flex gap-1.5">
+              {INTERVIEW_LANGUAGES.map((l) => (
+                <button
+                  key={l.value}
+                  type="button"
+                  onClick={() => setLanguage(l.value)}
+                  aria-pressed={language === l.value}
+                  className={cn(
+                    "h-9 flex-1 rounded-md border text-sm font-medium transition-colors",
+                    language === l.value
+                      ? "border-primary bg-primary text-primary-foreground"
+                      : "hover:border-primary/40",
+                  )}
+                >
+                  {l.label}
+                </button>
+              ))}
+            </div>
+            {language === "hi" && (
+              <p className="text-[11px] text-muted-foreground">
+                Wave asks and follows up in Hindi, keeping technical terms in
+                English. Voice interviews in Hindi need the Azure OpenAI voice
+                relay.
+              </p>
+            )}
           </fieldset>
 
           <div className="space-y-2">
