@@ -14,7 +14,8 @@
  *
  * Reads SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY from .env.local / .env.
  * DEMO_EMAIL (default demo@wavexcel.test) and DEMO_PASSWORD (default: random,
- * printed at the end) can override the login. Re-running resets the demo data.
+ * printed at the end) can override the login. DEMO_STUDENT_PASSWORD sets the demo
+ * student's password (default: random, printed). Re-running resets the demo data.
  * Never run this against a production database.
  */
 import { randomBytes } from "node:crypto";
@@ -31,6 +32,9 @@ const SUPABASE_URL = process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABAS
 const SERVICE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
 const DEMO_EMAIL = (process.env.DEMO_EMAIL ?? "demo@wavexcel.test").toLowerCase();
 const DEMO_PASSWORD = process.env.DEMO_PASSWORD ?? `Demo-${randomBytes(6).toString("hex")}`;
+/** Demo student = seeded student #2 (Priya Nair), so the portal shows her real history. */
+const DEMO_STUDENT_INDEX = 1;
+const DEMO_STUDENT_PASSWORD = process.env.DEMO_STUDENT_PASSWORD ?? `Student-${randomBytes(6).toString("hex")}`;
 const ORG_NAME = "Demo Institute of Technology";
 const PROJECT_NAME = "Campus Placements 2026";
 
@@ -76,10 +80,26 @@ const STUDENTS: Array<{ name: string; major: string; ability: Ability | "invited
   { name: "Ishita Verma", major: "B.Tech IT", ability: "invited" },
 ];
 
-const INTERVIEWS: Array<{ subjects: string[]; level: SubjectLevel; perSubject: number; title: string; students: number[] }> = [
+const INTERVIEWS: Array<{
+  subjects: string[];
+  level: SubjectLevel;
+  perSubject: number;
+  title: string;
+  students: number[];
+  /** Students invited to this interview who have not started it yet. */
+  pendingFor?: number[];
+}> = [
   { subjects: ["dsa", "dbms"], level: 2, perSubject: 3, title: "CSE Placement Drive — DSA & DBMS", students: [0, 1, 2, 3, 4, 5, 6, 7] },
   { subjects: ["hr-interview", "communication"], level: 1, perSubject: 3, title: "HR Round Practice — Final Year", students: [0, 1, 2, 4, 5] },
   { subjects: ["os", "cn"], level: 2, perSubject: 2, title: "Core CS Viva — OS & Networks", students: [1, 3, 5] },
+  {
+    subjects: ["oop", "aptitude"],
+    level: 2,
+    perSubject: 3,
+    title: "OOP & Aptitude — Mock 2",
+    students: [1, 0, 3],
+    pendingFor: [1, 0, 3],
+  },
 ];
 
 /** Sample auto-graded results for CODING questions with test cases. */
@@ -228,6 +248,47 @@ async function ensureDemoUser(): Promise<string> {
   return data.user.id;
 }
 
+/** Email the seed gives a student (matches candidates/sessions). */
+function studentEmail(name: string): string {
+  return `${name.toLowerCase().replace(/[^a-z]+/g, ".")}@student.demo-institute.test`;
+}
+
+/**
+ * Student-portal login for one seeded student. Created as a student account
+ * (no organization) with the email already verified, so the portal opens
+ * straight away instead of asking for a one-time code.
+ */
+async function ensureDemoStudent(): Promise<string> {
+  const student = STUDENTS[DEMO_STUDENT_INDEX]!;
+  const email = studentEmail(student.name);
+  const { data: profile } = await db.from("profiles").select("id").eq("email", email).maybeSingle();
+  let userId = profile?.id as string | undefined;
+  if (userId) {
+    const { error } = await db.auth.admin.updateUserById(userId, {
+      password: DEMO_STUDENT_PASSWORD,
+      email_confirm: true,
+      user_metadata: { full_name: student.name, account_type: "student" },
+    });
+    if (error) throw new Error(`reset demo student: ${error.message}`);
+  } else {
+    const { data, error } = await db.auth.admin.createUser({
+      email,
+      password: DEMO_STUDENT_PASSWORD,
+      email_confirm: true,
+      user_metadata: { full_name: student.name, account_type: "student" },
+    });
+    if (error || !data.user) throw new Error(`create demo student: ${error?.message ?? "no user returned"}`);
+    userId = data.user.id;
+  }
+  must(
+    await db
+      .from("student_accounts")
+      .upsert({ userId, verifiedEmail: email, verifiedAt: new Date().toISOString() }, { onConflict: "userId" }),
+    "verify demo student",
+  );
+  return email;
+}
+
 async function main() {
   const userId = await ensureDemoUser();
 
@@ -283,6 +344,8 @@ async function main() {
           isActive: true,
           publicSlug: `demo-${index + 1}-${randomBytes(3).toString("hex")}`,
           antiCheatingEnabled: true,
+          // The demo student can open her AI reports in the student portal.
+          studentReportVisible: true,
           createdAt: daysAgo(14 - index * 2).toISOString(),
         })
         .select("id")
@@ -314,7 +377,7 @@ async function main() {
 
     for (const [k, studentIndex] of spec.students.entries()) {
       const student = STUDENTS[studentIndex]!;
-      const email = `${student.name.toLowerCase().replace(/[^a-z]+/g, ".")}@student.demo-institute.test`;
+      const email = studentEmail(student.name);
       const candidate = must(
         await db
           .from("candidates")
@@ -332,7 +395,7 @@ async function main() {
         "create candidate",
       ) as { id: string };
 
-      if (student.ability === "invited") continue;
+      if (student.ability === "invited" || spec.pendingFor?.includes(studentIndex)) continue;
 
       const started = daysAgo(10 - index * 2 - (k % 4), 9 + (k % 6));
       const inProgress = student.ability === "in-progress";
@@ -421,11 +484,18 @@ async function main() {
     }
   }
 
+  const demoStudentEmail = await ensureDemoStudent();
+
   console.log("\n✅ WaveXcel demo account is ready\n");
   console.log(`   Login:     ${DEMO_EMAIL}`);
   console.log(`   Password:  ${DEMO_PASSWORD}${process.env.DEMO_PASSWORD ? "  (from DEMO_PASSWORD)" : ""}`);
   console.log(`   Org:       ${ORG_NAME} → ${PROJECT_NAME}`);
   console.log(`   Created:   ${INTERVIEWS.length} subject interviews, ${STUDENTS.length} students, ${sessionCount} interview sessions\n`);
+  console.log("✅ Demo student (student portal)\n");
+  console.log(`   Login:     ${demoStudentEmail}`);
+  console.log(`   Password:  ${DEMO_STUDENT_PASSWORD}${process.env.DEMO_STUDENT_PASSWORD ? "  (from DEMO_STUDENT_PASSWORD)" : ""}`);
+  console.log(`   Sees:      her past mock interviews, scores over time, AI reports, and one new invite to take\n`);
+  console.log("   Both use the same login page (/login); students land on the student portal.\n");
 }
 
 main().catch((err) => {

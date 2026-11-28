@@ -129,7 +129,7 @@ interviews). Only alerts are saved — no video or audio is uploaded for it.
 
 ---
 
-## Demo account (for pitches)
+## Demo accounts (for pitches)
 
 With the local database running (`npx supabase@2 start`):
 
@@ -137,14 +137,24 @@ With the local database running (`npx supabase@2 start`):
 npm run seed:demo
 ```
 
-It prints a login (`demo@wavexcel.test`) and password, and creates
-"Demo Institute of Technology" with three subject mock interviews, eight
-students and finished interviews with AI scorecards. Re-run it any time to reset
-the demo. Use `DEMO_PASSWORD=... npm run seed:demo` to choose the password.
+It prints two logins. Both sign in at `/login`:
+
+| Login | Who it is | What they see |
+|---|---|---|
+| `demo@wavexcel.test` | **Placement cell / TPO** at "Demo Institute of Technology" | 4 subject mock interviews, 8 students, AI scorecards, integrity alerts, coding-test results and the **Placement Readiness** dashboard |
+| `priya.nair@student.demo-institute.test` | **Student** (one of the 8) | The **student portal**: her 3 finished mock interviews, score going up over time, her AI reports, and one new invite to start |
+
+Re-run it any time to reset both. Choose the passwords with
+`DEMO_PASSWORD=... DEMO_STUDENT_PASSWORD=... npm run seed:demo`; otherwise
+random ones are printed.
 
 The sample scorecards are written by the script, so the demo works even before
 you add AI keys. The script refuses to run against a non-local database unless
 `ALLOW_REMOTE_DEMO_SEED=1` is set — only do that for a dedicated demo project.
+
+**Pitch flow:** sign in as the TPO → Subject Library (create an interview) →
+Placement Readiness (batch view) → open a student's report. Then sign out and
+sign in as Priya to show what the student gets.
 
 ---
 
