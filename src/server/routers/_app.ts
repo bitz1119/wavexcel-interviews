@@ -15,6 +15,7 @@ import { answerBankRouter } from "./answer-bank";
 import { prepRouter } from "./prep";
 import { usageRouter } from "./usage";
 import { codeRunnerRouter } from "./code-runner";
+import { insightsRouter } from "./insights";
 
 export const appRouter = router({
   auth: authRouter,
@@ -33,6 +34,7 @@ export const appRouter = router({
   answerBank: answerBankRouter,
   usage: usageRouter,
   codeRunner: codeRunnerRouter,
+  insights: insightsRouter,
 });
 
 export type AppRouter = typeof appRouter;

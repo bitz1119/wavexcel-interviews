@@ -200,6 +200,12 @@ function scoreFor(ability: Ability, i: number): number {
   return lo + ((i * 7 + lo) % (hi - lo + 1));
 }
 
+/** Later mock interviews score a little higher, so the demo shows students improving. */
+function grown(score: number, ability: Ability, interviewIndex: number): number {
+  const step = ability === "excellent" ? 0 : interviewIndex - 1;
+  return Math.max(1, Math.min(10, score + step));
+}
+
 /* ── Seeding ───────────────────────────────────────────────── */
 
 async function ensureDemoUser(): Promise<string> {
@@ -337,12 +343,12 @@ async function main() {
 
       const questionEvaluations = answered.map((q, i) => ({
         question: q.text,
-        score: scoreFor(ability, i + k),
+        score: grown(scoreFor(ability, i + k), ability, index),
         ...EVALUATION[ability],
       }));
       const criteriaEvaluations = tpl.assessmentCriteria.map((c, i) => ({
         name: c.name,
-        score: scoreFor(ability, i + k + 1),
+        score: grown(scoreFor(ability, i + k + 1), ability, index),
         reasoning: EVALUATION[ability].evaluation,
       }));
 
