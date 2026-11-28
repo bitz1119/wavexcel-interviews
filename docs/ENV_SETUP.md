@@ -168,6 +168,9 @@ Want everything on one free server? [DEPLOY_ORACLE.md](DEPLOY_ORACLE.md) runs
 the web app, voice relay, HTTPS and self-hosted Supabase on Oracle Cloud's
 Always Free tier (`deploy/oracle/`).
 
+To deploy automatically on every push to `main`, add GitHub Actions CI/CD with
+[CI_CD.md](CI_CD.md).
+
 - Use a **hosted Supabase project** and run the migrations (`npx supabase@2 db push`).
 - `NEXT_PUBLIC_APP_URL` and relay URLs must be `https://` / `wss://`.
 - Set the same `SESSION_TOKEN_SECRET` on the web app and every relay.

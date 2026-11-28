@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Subject Library can create Hindi mock interviews.
 - Vercel deployment: interview recordings upload straight from the browser to Supabase Storage with one-time signed tokens (`/api/session/upload/signed` + `/complete`, falling back to `/api/session/upload`). AI routes set `maxDuration = 300`. Voice relays honour the host's `PORT`. Added `Dockerfile.relay` and `docs/DEPLOY_VERCEL.md`.
 - Single-server self-hosting: `Dockerfile.web` (amd64/arm64), `deploy/oracle/` (Docker Compose with web app, voice relay and Caddy HTTPS) and `docs/DEPLOY_ORACLE.md` for running everything, including self-hosted Supabase, on Oracle Cloud Always Free.
+- Continuous deployment: `.github/workflows/deploy.yml` deploys each commit to the server over SSH after CI passes on `main`, using `deploy/oracle/deploy.sh` (build first, swap containers, health check, lists new migrations). Setup in `docs/CI_CD.md`.
 - Student portal (`/student`): separate student sign-up (`/register/student`), one-time email verification, invited interviews with Start/Resume, all attempts, score-over-time chart, and the student's own AI report when faculty enable "Show the AI report to the student" (on by default for Subject Library interviews). Migration `008_student_portal.sql`.
 - Optional Qwen realtime and Qwen Audio streaming transcription for the primary voice relay; Seed remains the default.
 - Isolated local web/voice launcher using a gitignored `.env.testing.local` and loopback backend checks.
