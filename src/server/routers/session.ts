@@ -583,9 +583,13 @@ export const sessionRouter = router({
       z.object({
         sessionId: z.string(),
         violation: z.object({
-          type: z.enum(["page_departure", "paste", "multi_screen", "tab_switch", "focus_lost", "copy", "cut"]),
+          type: z.enum([
+            "page_departure", "paste", "multi_screen", "tab_switch", "focus_lost", "copy", "cut",
+            "multiple_faces", "no_face", "looking_away", "second_voice", "proctoring_unavailable",
+          ]),
           timestamp: z.number(),
-          detail: z.string().optional(),
+          detail: z.string().max(300).optional(),
+          durationMs: z.number().int().min(0).max(3_600_000).optional(),
         }),
       }),
     )
@@ -602,6 +606,8 @@ export const sessionRouter = router({
       }
 
       const log = Array.isArray(session.antiCheatingLog) ? session.antiCheatingLog : [];
+      // Bound the log so a misbehaving client can't grow it without limit.
+      if (log.length >= 500) return { success: true, capped: true };
       log.push(input.violation);
 
       await ctx.supabase

@@ -157,6 +157,9 @@ export async function POST(req: Request) {
     if (parsed.toneAnalysis) {
       insightsData.toneAnalysis = parsed.toneAnalysis;
     }
+    if (parsed.integrityAssessment) {
+      insightsData.integrityAssessment = parsed.integrityAssessment;
+    }
 
     await supabaseAdmin
       .from("sessions")

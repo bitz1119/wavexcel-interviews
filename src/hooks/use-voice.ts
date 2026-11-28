@@ -19,6 +19,7 @@ import {
 } from "@/lib/voice/relay-routing";
 import { shouldCommitTranscript } from "@/lib/voice/transcript-commit";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { setAiSpeaking } from "@/lib/proctoring/ai-speaking";
 
 const log = createLogger("voice");
 const USER_RESPONSE_WATCHDOG_MS = 8_000;
@@ -131,6 +132,12 @@ export function useVoice({
   });
 
   const relayConnectorRef = useRef<RelayConnector<Record<string, unknown>> | null>(null);
+
+  // Let the proctoring monitor ignore the interviewer's own voice.
+  useEffect(() => {
+    setAiSpeaking(state.isSpeaking);
+    return () => setAiSpeaking(false);
+  }, [state.isSpeaking]);
 
   // Fetch the relay ticket while the student reads the intro, so "Start" connects without waiting.
   useEffect(() => {

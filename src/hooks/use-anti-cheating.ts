@@ -3,9 +3,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 export interface AntiCheatingViolation {
-  type: "page_departure" | "paste" | "multi_screen";
+  type:
+    | "page_departure"
+    | "paste"
+    | "multi_screen"
+    // AI proctoring (on-device camera/mic analysis)
+    | "multiple_faces"
+    | "no_face"
+    | "looking_away"
+    | "second_voice"
+    | "proctoring_unavailable";
   timestamp: number;
   detail?: string;
+  /** For proctoring events: how long the condition lasted, in ms. */
+  durationMs?: number;
 }
 
 interface UseAntiCheatingOptions {

@@ -1048,6 +1048,7 @@ export function AIGenerator({ projectId }: { projectId?: string } = {}) {
                     <li>Tab switching and window focus loss will be tracked and flagged</li>
                     <li>Pasting content from outside the interview page will be blocked</li>
                     <li>Multiple monitor setups will be detected and warned against</li>
+                    <li>AI proctoring on the student's device flags another person on camera, long looks away, and a second voice</li>
                   </ul>
                   <p className="mt-1.5 text-amber-700 dark:text-amber-300">
                     Candidates will be informed of these restrictions before starting.

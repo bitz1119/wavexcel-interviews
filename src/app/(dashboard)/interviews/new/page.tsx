@@ -331,6 +331,11 @@ export default function NewInterviewPage() {
                               ? "会检测并警告多显示器环境"
                               : "Multiple monitor setups will be detected and warned against"}
                           </li>
+                          <li>
+                            {isZh
+                              ? "设备端 AI 监考：检测镜头中出现他人、长时间视线离开屏幕以及第二个人的声音"
+                              : "AI proctoring on the student's device flags another person on camera, long looks away, and a second voice"}
+                          </li>
                         </ul>
                         <p className="mt-1.5 text-amber-700 dark:text-amber-300">
                           {isZh

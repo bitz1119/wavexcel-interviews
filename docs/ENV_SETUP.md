@@ -95,6 +95,12 @@ See `.env.example` for the full list of Doubao/Qwen tuning options.
 | `SESSION_CREATE_LIMIT_PER_IP` | Interview starts allowed per IP per 10 min (default 400 — campuses share one IP) |
 | `JINA_READER_API_KEY` | Higher limit when importing job descriptions from sites that block bots |
 | `LOG_LEVEL` | `debug`, `info` (default), `warn`, `error` |
+| `NEXT_PUBLIC_PROCTORING_WASM_URL` | Self-host the AI-proctoring runtime (default: jsDelivr copy of `@mediapipe/tasks-vision@1.2.3/wasm`) |
+| `NEXT_PUBLIC_PROCTORING_MODEL_URL` | Self-host the face model (default: Google's `face_landmarker.task`) |
+
+**AI proctoring** needs no keys. It runs in each student's browser when
+"Anti-Cheating" is on for an interview (on by default for Subject Library
+interviews). Only alerts are saved — no video or audio is uploaded for it.
 
 ---
 

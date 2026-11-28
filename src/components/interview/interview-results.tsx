@@ -55,6 +55,15 @@ import {
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+
+/** Labels for on-device AI proctoring events in the integrity log. */
+const PROCTORING_LABELS: Record<string, string> = {
+  multiple_faces: "Another person on camera",
+  no_face: "Student not visible on camera",
+  looking_away: "Looked away from the screen",
+  second_voice: "Another voice detected",
+  proctoring_unavailable: "AI proctoring could not run",
+};
 interface QuestionEvaluation {
   question: string;
   score: number;
@@ -411,6 +420,11 @@ function SessionDetail({
             notes: string;
           }[];
         };
+        integrityAssessment?: {
+          readAloudLikelihood?: "low" | "medium" | "high" | string;
+          signals?: string[];
+          notes?: string;
+        };
       }
     | string[]
     | null;
@@ -429,6 +443,12 @@ function SessionDetail({
   const toneAnalysis = Array.isArray(insightsData)
     ? null
     : (insightsData?.toneAnalysis ?? null);
+  const integrityAssessment = Array.isArray(insightsData)
+    ? null
+    : (insightsData?.integrityAssessment ?? null);
+  const readAloudFlagged =
+    integrityAssessment?.readAloudLikelihood === "medium" ||
+    integrityAssessment?.readAloudLikelihood === "high";
 
   const sentimentData = summary.data?.sentiment as {
     overall?: string;
@@ -439,6 +459,7 @@ function SessionDetail({
     type: string;
     timestamp: number;
     detail?: string;
+    durationMs?: number;
   }[];
 
   const hasReport = !!(
@@ -1070,7 +1091,7 @@ function SessionDetail({
             })()}
 
             {/* Anti-cheating integrity log */}
-            {antiCheatingLog.length > 0 && (
+            {(antiCheatingLog.length > 0 || readAloudFlagged) && (
               <Card className="border-amber-200 dark:border-amber-900">
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2">
@@ -1098,7 +1119,7 @@ function SessionDetail({
                                   ? "External paste blocked"
                                   : v.type === "multi_screen"
                                     ? "Multi-screen detected"
-                                    : v.type;
+                                    : (PROCTORING_LABELS[v.type] ?? v.type);
                         counts[label] = (counts[label] || 0) + 1;
                       }
                       return Object.entries(counts).map(([label, count]) => (
@@ -1116,6 +1137,32 @@ function SessionDetail({
                       ));
                     })()}
                   </div>
+                  {readAloudFlagged && integrityAssessment && (
+                    <div className="mt-3 rounded-md border border-amber-300/60 bg-amber-50/60 px-3 py-2 text-sm dark:border-amber-800 dark:bg-amber-950/20">
+                      <div className="flex items-center gap-2 font-medium text-amber-800 dark:text-amber-300">
+                        Answers may have been read aloud
+                        <Badge variant="outline" className="font-normal capitalize">
+                          {integrityAssessment.readAloudLikelihood} likelihood
+                        </Badge>
+                      </div>
+                      {integrityAssessment.notes && (
+                        <p className="mt-1 text-muted-foreground">{integrityAssessment.notes}</p>
+                      )}
+                      {integrityAssessment.signals && integrityAssessment.signals.length > 0 && (
+                        <ul className="mt-1 list-inside list-disc text-xs text-muted-foreground">
+                          {integrityAssessment.signals.slice(0, 5).map((sig, i) => (
+                            <li key={i}>{sig}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
+                  {antiCheatingLog.some((v) => v.type in PROCTORING_LABELS) && (
+                    <p className="mt-3 text-xs text-muted-foreground">
+                      AI proctoring alerts come from on-device camera and microphone checks. Review them
+                      alongside the recording before drawing conclusions.
+                    </p>
+                  )}
                 </CardContent>
               </Card>
             )}

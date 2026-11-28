@@ -21,6 +21,8 @@ export interface InterviewTemplate {
   voiceEnabled: boolean;
   videoEnabled: boolean;
   timeLimitMinutes?: number;
+  /** Tab/paste/screen checks plus on-device AI proctoring. */
+  antiCheatingEnabled?: boolean;
   questions: TemplateQuestion[];
 }
 

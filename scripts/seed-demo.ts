@@ -133,6 +133,36 @@ const SUMMARY: Record<Ability, string> = {
     "The student found most questions difficult and could not explain core concepts even with hints. Recommended: revise fundamentals with faculty support and retake this mock interview in two weeks.",
 };
 
+/** Sample AI-proctoring alerts so the integrity log can be shown in a demo. */
+const PROCTORING_LOG: Record<Ability, (startMs: number, k: number) => Array<Record<string, unknown>>> = {
+  excellent: () => [],
+  good: (t, k) => (k % 2 ? [] : [{ type: "looking_away", timestamp: t + 200_000, durationMs: 4500, detail: "Student looked away from the screen" }]),
+  average: (t) => [
+    { type: "looking_away", timestamp: t + 180_000, durationMs: 5200, detail: "Student looked away from the screen" },
+    { type: "page_departure", timestamp: t + 260_000 },
+  ],
+  weak: (t) => [
+    { type: "looking_away", timestamp: t + 120_000, durationMs: 6100, detail: "Student looked away from the screen" },
+    { type: "looking_away", timestamp: t + 240_000, durationMs: 4800, detail: "Student looked away from the screen" },
+    { type: "second_voice", timestamp: t + 300_000, durationMs: 3200, detail: "Speech detected while the student's lips were not moving" },
+    { type: "multiple_faces", timestamp: t + 330_000, durationMs: 2100, detail: "More than one person visible on camera" },
+  ],
+};
+
+const INTEGRITY: Record<Ability, { readAloudLikelihood: string; signals: string[]; notes: string }> = {
+  excellent: { readAloudLikelihood: "low", signals: [], notes: "No concerns." },
+  good: { readAloudLikelihood: "low", signals: [], notes: "No concerns." },
+  average: { readAloudLikelihood: "low", signals: [], notes: "No concerns." },
+  weak: {
+    readAloudLikelihood: "medium",
+    signals: [
+      "One answer switched to polished, written-style phrasing unlike the rest of the interview",
+      "A long pause was followed by a fluent textbook definition that ignored the follow-up asked",
+    ],
+    notes: "Possible reading from another source on one answer; review the recording together with the proctoring alerts.",
+  },
+};
+
 function scoreFor(ability: Ability, i: number): number {
   const [lo, hi] = SCORE_RANGE[ability];
   return lo + ((i * 7 + lo) % (hi - lo + 1));
@@ -297,6 +327,7 @@ async function main() {
             completedAt: inProgress ? null : completed.toISOString(),
             totalDurationSeconds: duration,
             activitySegments: [{ enteredAt: started.toISOString(), leftAt: inProgress ? null : completed.toISOString() }],
+            antiCheatingLog: PROCTORING_LOG[ability](started.getTime(), k),
             ...(inProgress
               ? {}
               : {
@@ -318,6 +349,7 @@ async function main() {
                           : "Direct answers with few filler words.",
                       segments: [],
                     },
+                    integrityAssessment: INTEGRITY[ability],
                   },
                 }),
           })
