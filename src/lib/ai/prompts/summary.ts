@@ -91,6 +91,9 @@ export function buildSummaryPrompt(
   ]`
     : "";
 
+  // ── Integrity (read-aloud / outside help) ──────────────────────
+  const integrityInstruction = `\n- Integrity check: judge whether the participant's spoken answers sound like they were READ ALOUD from notes, another screen or an AI tool rather than spoken naturally. Signals: unusually polished written-style phrasing, spoken punctuation or formatting (e.g. "dash", numbered lists read out), near-zero filler words and hesitation compared with the rest of the interview, sudden jumps in vocabulary or fluency between answers, generic textbook answers that ignore the follow-up actually asked, and long pauses followed by perfect answers. Be fair: well-prepared, fluent candidates are not cheating; only rate "high" with several concrete signals, and cite them.\n`;
+
   // ── Per-question evaluation section ────────────────────────────
   const questionEvalInstruction =
     questions && questions.length > 0
@@ -138,7 +141,7 @@ Your analysis should:
 3. Identify recurring themes and notable insights
 4. Assess the overall sentiment and engagement level
 5. Highlight any particularly strong or weak responses${whiteboardInstruction}${codeInstruction}
-${questionEvalInstruction}${criteriaEvalInstruction}${toneInstruction}${researchInstruction}${languageInstruction}
+${questionEvalInstruction}${criteriaEvalInstruction}${toneInstruction}${researchInstruction}${integrityInstruction}${languageInstruction}
 
 Provide a structured analysis as VALID JSON ONLY (use only standard ASCII double-quotes, never Unicode smart quotes like \u201C \u201D):
 {
@@ -156,7 +159,12 @@ Provide a structured analysis as VALID JSON ONLY (use only standard ASCII double
     "segments": [
       { "question": "Q1 question text", "tone": "confident" | "enthusiastic" | "neutral" | "hesitant" | "uncertain", "confidence": "high" | "medium" | "low", "notes": "specific observations about speech patterns, filler words, directness" }
     ]
-  }${questionEvalJsonField}${criteriaJsonField}${researchJsonField}
+  }${questionEvalJsonField}${criteriaJsonField}${researchJsonField},
+  "integrityAssessment": {
+    "readAloudLikelihood": "low" | "medium" | "high",
+    "signals": ["specific evidence from the transcript, e.g. 'Q3 answer used written-style list formatting and no fillers'"],
+    "notes": "one or two sentences for the reviewer; say 'No concerns' when there are none"
+  }
 }`;
 
   const result: LLMMessage[] = [

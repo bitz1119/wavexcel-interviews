@@ -713,6 +713,8 @@ export function buildSubjectInterview(opts: SubjectInterviewOptions): InterviewT
     voiceEnabled: true,
     videoEnabled: true,
     timeLimitMinutes: timeLimit,
+    // Colleges want fair, comparable mock interviews, so proctoring is on by default.
+    antiCheatingEnabled: true,
     questions,
   };
 }

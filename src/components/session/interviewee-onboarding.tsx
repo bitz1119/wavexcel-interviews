@@ -1404,6 +1404,13 @@ export function IntervieweeOnboarding({
                       Please unplug or turn off additional screens before starting.
                     </li>
                     <li>
+                      <span className="font-medium text-foreground">AI proctoring:</span>{" "}
+                      Your camera and microphone are checked on your own device for
+                      another person on camera, looking away from the screen for long
+                      periods, or another voice in the room. Video and audio are not
+                      uploaded for this — only the alerts are recorded.
+                    </li>
+                    <li>
                       This interview requires a camera to collect your registration
                       photo and capture your behavior. All photos are privacy
                       protected.

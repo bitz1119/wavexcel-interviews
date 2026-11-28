@@ -190,6 +190,7 @@ async function insertInterviewFromTemplate(
       voiceEnabled: template.voiceEnabled,
       videoEnabled: template.videoEnabled,
       timeLimitMinutes: template.timeLimitMinutes ?? null,
+      antiCheatingEnabled: template.antiCheatingEnabled ?? false,
       projectId,
       userId: ctx.user.id,
       requireInvite: true,

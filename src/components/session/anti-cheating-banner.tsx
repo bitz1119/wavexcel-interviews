@@ -6,6 +6,28 @@ import { useToast } from "@/hooks/use-toast";
 import { trpc } from "@/lib/trpc/client";
 import { AlertTriangle } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
+import type { ProctoringEvent } from "@/lib/proctoring/analyzer";
+import { ProctoringMonitor } from "./proctoring-monitor";
+
+/** What the student sees when AI proctoring notices something. */
+const PROCTORING_WARNINGS: Record<ProctoringEvent["type"], { title: string; description: string }> = {
+  multiple_faces: {
+    title: "We noticed another person on camera",
+    description: "Please make sure you're alone for this interview. This has been recorded.",
+  },
+  no_face: {
+    title: "We can't see you",
+    description: "Please stay in front of your camera for the rest of the interview.",
+  },
+  looking_away: {
+    title: "You keep looking away from the screen",
+    description: "Please keep your attention on the interview. Repeated looking away is recorded.",
+  },
+  second_voice: {
+    title: "We can hear another voice",
+    description: "Please make sure no one is helping you. This has been recorded.",
+  },
+};
 
 interface AntiCheatingGuardProps {
   enabled: boolean;
@@ -30,6 +52,7 @@ export function AntiCheatingGuard({ enabled, sessionId }: AntiCheatingGuardProps
           type: violation.type,
           timestamp: violation.timestamp,
           detail: violation.detail,
+          durationMs: violation.durationMs,
         },
       });
     },
@@ -65,6 +88,18 @@ export function AntiCheatingGuard({ enabled, sessionId }: AntiCheatingGuardProps
           break;
         }
 
+        case "multiple_faces":
+        case "no_face":
+        case "looking_away":
+        case "second_voice": {
+          const w = PROCTORING_WARNINGS[violation.type];
+          toast({
+            title: ((<span className="text-red-600 dark:text-red-400">{w.title}</span>) as unknown as string),
+            description: w.description,
+          });
+          break;
+        }
+
         case "multi_screen":
           toast({
             title: ((<span className="text-red-600 dark:text-red-400">Additional display detected</span>) as unknown as string),
@@ -79,9 +114,36 @@ export function AntiCheatingGuard({ enabled, sessionId }: AntiCheatingGuardProps
 
   useAntiCheating({ enabled, onViolation: handleViolation });
 
-  if (!enabled || !warningOpen) return null;
+  const handleProctoringEvent = useCallback(
+    (event: ProctoringEvent) =>
+      handleViolation({
+        type: event.type,
+        timestamp: event.timestamp,
+        detail: event.detail,
+        durationMs: event.durationMs,
+      }),
+    [handleViolation],
+  );
+  const handleProctoringUnavailable = useCallback(
+    (reason: string) =>
+      persistViolation({ type: "proctoring_unavailable", timestamp: Date.now(), detail: reason }),
+    [persistViolation],
+  );
+
+  const monitor = (
+    <ProctoringMonitor
+      enabled={enabled && !!sessionId}
+      onEvent={handleProctoringEvent}
+      onUnavailable={handleProctoringUnavailable}
+    />
+  );
+
+  if (!enabled) return null;
+  if (!warningOpen) return monitor;
 
   return (
+    <>
+    {monitor}
     <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-sm">
       <div className="mx-4 w-full max-w-md rounded-xl border border-red-200 bg-white p-6 shadow-2xl dark:border-red-900 dark:bg-gray-900">
         <div className="flex flex-col items-center text-center">
@@ -118,5 +180,6 @@ export function AntiCheatingGuard({ enabled, sessionId }: AntiCheatingGuardProps
         </div>
       </div>
     </div>
+    </>
   );
 }
