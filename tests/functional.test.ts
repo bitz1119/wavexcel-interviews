@@ -219,9 +219,11 @@ test("code editor loads Monaco with the secured DOMPurify dependency", async () 
   await page.locator(".monaco-editor").waitFor({ state: "visible", timeout: 20_000 });
 
   assert.equal(await page.locator("select").inputValue(), "typescript");
-  assert.equal(
-    ((await page.locator(".view-lines").textContent()) ?? "").includes("secureEditor"),
-    true,
+  // Monaco paints its text lines a moment after the editor container appears.
+  await waitForCondition(
+    async () => ((await page.locator(".view-lines").textContent()) ?? "").includes("secureEditor"),
+    10_000,
+    "Expected the starter code to render in Monaco",
   );
   assert.deepEqual(pageErrors, []);
 
