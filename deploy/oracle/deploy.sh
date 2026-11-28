@@ -70,6 +70,16 @@ docker compose ${PROFILES[@]+"${PROFILES[@]}"} build --pull
 log "Starting new containers"
 docker compose ${PROFILES[@]+"${PROFILES[@]}"} up -d --remove-orphans
 
+# Caddy keeps the Caddyfile it started with: the file is bind-mounted, and the
+# checkout replaces it with a new file. Recreate Caddy when the config changed
+# (a second or two of downtime, only on deploys that change routes).
+running_caddy="$(docker compose exec -T caddy cat /etc/caddy/Caddyfile 2>/dev/null | sha256sum | cut -d' ' -f1 || true)"
+wanted_caddy="$(sha256sum Caddyfile | cut -d' ' -f1)"
+if [ "$running_caddy" != "$wanted_caddy" ]; then
+  log "Caddyfile changed: recreating Caddy"
+  docker compose up -d --no-deps --force-recreate caddy
+fi
+
 log "Waiting for the web app"
 healthy=""
 for _ in $(seq 1 36); do
