@@ -4,6 +4,16 @@ import { NextResponse } from "next/server";
 import { publicRateLimit } from "@/lib/public-rate-limit";
 import { getRouteUser } from "@/server/route-user";
 import { sessionAccessError } from "@/server/session-access";
+import {
+  SESSION_MEDIA_URL_TTL_SECONDS,
+  SESSION_UPLOAD_ALLOWED_TYPES,
+  SESSION_UPLOAD_MAX_BYTES,
+  defaultUploadExtension,
+  isSafeUploadFilename,
+  sessionStoragePath,
+  sessionUploadBucket,
+  storedContentType,
+} from "@/lib/session-upload";
 
 const log = createLogger("api/session/upload");
 
@@ -16,12 +26,8 @@ const log = createLogger("api/session/upload");
  *   - type: "recording" | "screenshot"
  *   - filename: string (optional, used as the storage path suffix)
  */
-const MAX_BYTES = { recording: 200 * 1024 * 1024, screenshot: 8 * 1024 * 1024 } as const;
-const ALLOWED_TYPES = {
-  recording: /^(audio\/(webm|mp4|m4a|x-m4a|mpeg|ogg|wav)|video\/(webm|mp4))(;.*)?$/i,
-  screenshot: /^image\/(jpeg|png|webp)$/i,
-} as const;
-const SAFE_FILENAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/;
+const MAX_BYTES = SESSION_UPLOAD_MAX_BYTES;
+const ALLOWED_TYPES = SESSION_UPLOAD_ALLOWED_TYPES;
 
 export async function POST(req: Request) {
   const limited = publicRateLimit(req, "session-upload", 60);
@@ -62,26 +68,22 @@ export async function POST(req: Request) {
     if (file.type && !ALLOWED_TYPES[type].test(file.type)) {
       return NextResponse.json({ error: "Unsupported file type" }, { status: 415 });
     }
-    if (filename && (!SAFE_FILENAME.test(filename) || filename.includes(".."))) {
+    if (filename && !isSafeUploadFilename(filename)) {
       return NextResponse.json({ error: "Invalid filename" }, { status: 400 });
     }
 
-    const bucket = type === "recording" ? "recordings" : "screenshots";
-    const defaultExt = type === "recording"
-      ? (file.type?.includes("mp4") || file.type?.includes("m4a") ? "m4a" : "webm")
-      : "jpg";
-    const storagePath = `${sessionId}/${filename || `${Date.now()}.${defaultExt}`}`;
+    const bucket = sessionUploadBucket(type);
+    const storagePath = sessionStoragePath(
+      sessionId,
+      filename || `${Date.now()}.${defaultUploadExtension(type, file.type)}`,
+    );
 
     const buffer = Buffer.from(await file.arrayBuffer());
-
-    const defaultContentType = type === "recording"
-      ? (file.type?.includes("mp4") ? "audio/mp4" : "audio/webm")
-      : "image/jpeg";
 
     const { error: uploadError } = await supabaseAdmin.storage
       .from(bucket)
       .upload(storagePath, buffer, {
-        contentType: file.type ? file.type.split(";")[0]! : defaultContentType,
+        contentType: storedContentType(type, file.type),
         upsert: false,
       });
 
@@ -95,7 +97,7 @@ export async function POST(req: Request) {
 
     const { data: signedData, error: signedError } = await supabaseAdmin.storage
       .from(bucket)
-      .createSignedUrl(storagePath, 60 * 60 * 24 * 365); // 1 year
+      .createSignedUrl(storagePath, SESSION_MEDIA_URL_TTL_SECONDS);
 
     if (signedError || !signedData?.signedUrl) {
       log.error("Signed URL error:", bucket, signedError);

@@ -39,8 +39,9 @@ config({ path: ".env" });
 
 // ── Configuration ───────────────────────────────────────────────────
 
+// PORT is what hosts such as Railway, Render and Fly.io assign.
 const RELAY_PORT =
-  Number(process.env.OPENAI_VOICE_RELAY_PORT || process.env.VOICE_RELAY_PORT) ||
+  Number(process.env.OPENAI_VOICE_RELAY_PORT || process.env.VOICE_RELAY_PORT || process.env.PORT) ||
   8767;
 const AZURE_ENDPOINT = process.env.AZURE_OPENAI_ENDPOINT || "";
 const AZURE_API_KEY = process.env.AZURE_OPENAI_API_KEY || "";

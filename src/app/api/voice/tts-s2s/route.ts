@@ -14,6 +14,9 @@ import {
 } from "../../../../../server/volcengine-tts";
 import { synthesizeCoachAudio } from "./synthesize";
 
+/** AI and network calls can be slow; lets hosts such as Vercel allow up to 5 minutes. */
+export const maxDuration = 300;
+
 const log = createLogger("api/voice/tts-s2s");
 
 const TTS_APP_ID = process.env.DOUBAO_APP_ID || "";

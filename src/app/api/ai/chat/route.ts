@@ -8,6 +8,9 @@ import { publicRateLimit } from "@/lib/public-rate-limit";
 import { getRouteUser } from "@/server/route-user";
 import { sessionAccessError } from "@/server/session-access";
 
+/** AI and network calls can be slow; lets hosts such as Vercel allow up to 5 minutes. */
+export const maxDuration = 300;
+
 const log = createLogger("api/ai/chat");
 
 const MOVE_ON_PATTERN =

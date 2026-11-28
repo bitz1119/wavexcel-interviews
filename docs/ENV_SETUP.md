@@ -125,6 +125,14 @@ you add AI keys. The script refuses to run against a non-local database unless
 
 ## Production checklist
 
+Deploying on Vercel? Follow [DEPLOY_VERCEL.md](DEPLOY_VERCEL.md). It covers the
+web app on Vercel, hosted Supabase, and the voice relay on Railway, Render or
+Fly.io.
+
+Want everything on one free server? [DEPLOY_ORACLE.md](DEPLOY_ORACLE.md) runs
+the web app, voice relay, HTTPS and self-hosted Supabase on Oracle Cloud's
+Always Free tier (`deploy/oracle/`).
+
 - Use a **hosted Supabase project** and run the migrations (`npx supabase@2 db push`).
 - `NEXT_PUBLIC_APP_URL` and relay URLs must be `https://` / `wss://`.
 - Set the same `SESSION_TOKEN_SECRET` on the web app and every relay.
