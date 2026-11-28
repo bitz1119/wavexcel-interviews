@@ -1,11 +1,13 @@
 import { PREP_UI_PLACEHOLDER_ANSWERS } from "@/lib/prep/ui-copy";
 
-/** Detect whether text is primarily Chinese or English. */
-export function detectAnswerLanguage(text: string): "zh" | "en" | null {
-  const cjk = (text.match(/[\u4e00-\u9fff]/g) ?? []).length;
+/** Detect whether text is primarily Chinese, Hindi (Devanagari) or English. */
+export function detectAnswerLanguage(text: string): "zh" | "hi" | "en" | null {
+  const cjk = (text.match(/[一-鿿]/g) ?? []).length;
+  const devanagari = (text.match(/[ऀ-ॿ]/g) ?? []).length;
   const latin = (text.match(/[a-zA-Z]/g) ?? []).length;
-  if (cjk >= 2 && cjk >= latin) return "zh";
-  if (latin >= 3 && latin > cjk) return "en";
+  if (cjk >= 2 && cjk >= latin && cjk >= devanagari) return "zh";
+  if (devanagari >= 2 && devanagari >= latin) return "hi";
+  if (latin >= 3 && latin > cjk && latin > devanagari) return "en";
   return null;
 }
 
@@ -14,10 +16,15 @@ export function resolvePrepResponseLanguage(
   interviewLanguage: string,
   answerText?: string,
 ): string {
-  const detected = answerText ? detectAnswerLanguage(answerText) : null;
-  if (detected) return detected;
   const lang = interviewLanguage?.toLowerCase() ?? "en";
+  const isHindiInterview = lang.startsWith("hi");
+  const detected = answerText ? detectAnswerLanguage(answerText) : null;
+  // Students in a Hindi interview often answer in romanised Hinglish, which
+  // reads as Latin script; keep coaching them in Hindi.
+  if (detected === "en" && isHindiInterview) return "hi";
+  if (detected) return detected;
   if (lang.startsWith("zh")) return "zh";
+  if (isHindiInterview) return "hi";
   return "en";
 }
 

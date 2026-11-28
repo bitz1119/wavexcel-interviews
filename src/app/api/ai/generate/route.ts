@@ -2,6 +2,9 @@ import { getAuthUser } from "@/lib/auth";
 import { getProvider, GENERATOR_MODEL } from "@/lib/ai/registry";
 import { createLogger } from "@/lib/logger";
 
+/** AI and network calls can be slow; lets hosts such as Vercel allow up to 5 minutes. */
+export const maxDuration = 300;
+
 const log = createLogger("api/ai/generate");
 import { buildGeneratorPrompt } from "@/lib/ai/prompts/generator";
 function parseJsonSafe(raw: string): unknown {

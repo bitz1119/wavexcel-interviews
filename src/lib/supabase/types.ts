@@ -134,6 +134,7 @@ export type Database = {
           parsedResume: Json | null;
           companyName: string | null;
           roleTitle: string | null;
+          studentReportVisible: boolean;
           createdAt: string;
           updatedAt: string;
         };
@@ -169,6 +170,7 @@ export type Database = {
           parsedResume?: Json | null;
           companyName?: string | null;
           roleTitle?: string | null;
+          studentReportVisible?: boolean;
           createdAt?: string;
           updatedAt?: string;
         };
@@ -204,8 +206,30 @@ export type Database = {
           parsedResume?: Json | null;
           companyName?: string | null;
           roleTitle?: string | null;
+          studentReportVisible?: boolean;
           createdAt?: string;
           updatedAt?: string;
+        };
+        Relationships: [];
+      };
+      student_accounts: {
+        Row: {
+          userId: string;
+          verifiedEmail: string | null;
+          verifiedAt: string | null;
+          createdAt: string;
+        };
+        Insert: {
+          userId: string;
+          verifiedEmail?: string | null;
+          verifiedAt?: string | null;
+          createdAt?: string;
+        };
+        Update: {
+          userId?: string;
+          verifiedEmail?: string | null;
+          verifiedAt?: string | null;
+          createdAt?: string;
         };
         Relationships: [];
       };

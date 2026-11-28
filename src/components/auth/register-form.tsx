@@ -19,9 +19,15 @@ import { Loader2 } from "lucide-react";
 import Link from "next/link";
 import { useState } from "react";
 
-export function RegisterForm() {
+export function RegisterForm({
+  variant = "faculty",
+}: {
+  variant?: "faculty" | "student";
+}) {
   const { toast } = useToast();
   const { t } = useAppLocale();
+  const isStudent = variant === "student";
+  const homePath = isStudent ? "/student" : "/dashboard";
   const [loading, setLoading] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -38,7 +44,11 @@ export function RegisterForm() {
         email,
         password,
         options: {
-          data: { full_name: defaultName },
+          // account_type is read once by the new-user trigger (migration 008)
+          // to create a student account instead of a personal organization.
+          data: isStudent
+            ? { full_name: defaultName, account_type: "student" }
+            : { full_name: defaultName },
         },
       });
 
@@ -61,7 +71,7 @@ export function RegisterForm() {
       }
 
       if (data.session) {
-        window.location.href = "/dashboard";
+        window.location.href = homePath;
         return;
       }
 
@@ -80,7 +90,7 @@ export function RegisterForm() {
         return;
       }
 
-      window.location.href = "/dashboard";
+      window.location.href = homePath;
     } finally {
       setLoading(false);
     }
@@ -91,9 +101,11 @@ export function RegisterForm() {
       <CardHeader className="text-center">
         <AuralLogo size={64} className="mx-auto mb-2" />
         <CardTitle className="font-heading text-2xl">
-          {t("auth.createAccount")}
+          {isStudent ? t("portal.auth.createTitle") : t("auth.createAccount")}
         </CardTitle>
-        <CardDescription>{t("auth.createAccountSubtitle")}</CardDescription>
+        <CardDescription>
+          {isStudent ? t("portal.auth.createSubtitle") : t("auth.createAccountSubtitle")}
+        </CardDescription>
       </CardHeader>
       <CardContent>
         <form onSubmit={handleSubmit} className="space-y-4">
@@ -126,11 +138,20 @@ export function RegisterForm() {
           </Button>
         </form>
       </CardContent>
-      <CardFooter className="justify-center">
+      <CardFooter className="flex-col gap-2">
         <p className="text-sm text-muted-foreground">
           {t("auth.haveAccount")}{" "}
           <Link href="/login" className="text-primary hover:underline">
             {t("auth.signIn")}
+          </Link>
+        </p>
+        <p className="text-sm text-muted-foreground">
+          {isStudent ? t("portal.auth.facultyPrompt") : t("portal.auth.studentPrompt")}{" "}
+          <Link
+            href={isStudent ? "/register" : "/register/student"}
+            className="text-primary hover:underline"
+          >
+            {isStudent ? t("portal.auth.facultySignUp") : t("portal.auth.studentSignUp")}
           </Link>
         </p>
       </CardFooter>

@@ -2,6 +2,7 @@ import {
     prepSampleAnswerRulesBlock,
     prepScoringRubricBlock,
 } from "@/lib/prep/answer-rubric";
+import { getLanguageKey, isHindiLanguage } from "@/lib/i18n";
 import type { LLMContentPart, LLMMessage } from "../types";
 
 export interface PrepInterviewContext {
@@ -75,6 +76,9 @@ function languageInstruction(language: string, target: string): string {
   const isZh = language === "zh" || language.toLowerCase().startsWith("zh");
   if (isZh) {
     return `Write ALL ${target} text in Chinese (简体中文). JSON keys stay in English. Do not write feedback in English.`;
+  }
+  if (isHindiLanguage(language)) {
+    return `Write ALL ${target} text in Hindi (Devanagari script), keeping standard English technical terms in English. JSON keys stay in English.`;
   }
   return `Write ALL ${target} text in English. JSON keys stay in English.`;
 }
@@ -238,7 +242,7 @@ function buildPrepFeedbackUserContent(
 export function buildPrepFeedbackPrompt(input: PrepFeedbackInput): LLMMessage[] {
   const lang =
     input.responseLanguage ??
-    (input.interview.language?.toLowerCase().startsWith("zh") ? "zh" : "en");
+    getLanguageKey(input.interview.language ?? undefined);
   const prior = input.previousAttempts?.length
     ? input.previousAttempts
         .map(

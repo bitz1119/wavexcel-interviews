@@ -1,6 +1,10 @@
 "use client";
 
-import { useAppLocale } from "@/components/app-locale-provider";
+import {
+  APP_LOCALE_LABELS,
+  APP_LOCALES,
+  useAppLocale,
+} from "@/components/app-locale-provider";
 import { useAuth } from "@/components/auth-provider";
 import { TourCelebration } from "@/components/tour/tour-celebration";
 import { TourOverlay } from "@/components/tour/tour-overlay";
@@ -94,10 +98,10 @@ function ThemeToggle() {
 function MenuLanguageToggle() {
   const { locale, setLocale, t } = useAppLocale();
 
-  const options = [
-    { value: "en", label: t("common.english") },
-    { value: "zh", label: t("common.chinese") },
-  ] as const;
+  const options = APP_LOCALES.map((value) => ({
+    value,
+    label: APP_LOCALE_LABELS[value],
+  }));
 
   return (
     <div className="flex items-center justify-between gap-2 px-2 py-1.5 text-sm">

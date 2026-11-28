@@ -16,6 +16,7 @@ import { prepRouter } from "./prep";
 import { usageRouter } from "./usage";
 import { codeRunnerRouter } from "./code-runner";
 import { insightsRouter } from "./insights";
+import { studentRouter } from "./student";
 
 export const appRouter = router({
   auth: authRouter,
@@ -35,6 +36,7 @@ export const appRouter = router({
   usage: usageRouter,
   codeRunner: codeRunnerRouter,
   insights: insightsRouter,
+  student: studentRouter,
 });
 
 export type AppRouter = typeof appRouter;

@@ -132,10 +132,16 @@ type TemplateInsertCtx = {
   user: { id: string };
 };
 
+type TemplateInsertOverrides = {
+  language?: string;
+  studentReportVisible?: boolean;
+};
+
 async function insertInterviewFromTemplate(
   ctx: TemplateInsertCtx,
   template: InterviewTemplate,
   inputProjectId: string | undefined,
+  overrides: TemplateInsertOverrides = {},
 ) {
   const projectId =
     inputProjectId ?? (await resolveDefaultProject(ctx.supabase, ctx.user.id));
@@ -195,6 +201,10 @@ async function insertInterviewFromTemplate(
       projectId,
       userId: ctx.user.id,
       requireInvite: true,
+      ...(overrides.language ? { language: overrides.language } : {}),
+      ...(overrides.studentReportVisible !== undefined
+        ? { studentReportVisible: overrides.studentReportVisible }
+        : {}),
     })
     .select()
     .single();
@@ -568,6 +578,7 @@ export const interviewRouter = router({
         timeLimitMinutes: z.number().int().min(5).max(180).optional(),
         title: z.string().max(200).optional(),
         projectId: z.string().optional(),
+        language: z.enum(["en", "hi"]).optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
@@ -579,7 +590,12 @@ export const interviewRouter = router({
         });
       }
       const template = buildSubjectInterview(input);
-      return insertInterviewFromTemplate(ctx, template, input.projectId);
+      // Subject Library interviews are mock interviews for students, so their
+      // own report is the point; faculty can switch this off in Settings.
+      return insertInterviewFromTemplate(ctx, template, input.projectId, {
+        language: input.language,
+        studentReportVisible: true,
+      });
     }),
 
   update: protectedProcedure
@@ -610,6 +626,7 @@ export const interviewRouter = router({
         requireInvite: z.boolean().optional(),
         invitedEmails: z.array(z.string().email()).optional(),
         antiCheatingEnabled: z.boolean().optional(),
+        studentReportVisible: z.boolean().optional(),
       }),
     )
     .mutation(async ({ ctx, input }) => {
@@ -832,6 +849,7 @@ export const interviewRouter = router({
           requireInvite: source.requireInvite,
           invitedEmails: source.invitedEmails,
           antiCheatingEnabled: source.antiCheatingEnabled,
+          studentReportVisible: source.studentReportVisible,
         })
         .select()
         .single();

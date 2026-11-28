@@ -93,11 +93,17 @@ export function LoginForm() {
           </Button>
         </form>
       </CardContent>
-      <CardFooter className="justify-center">
+      <CardFooter className="flex-col gap-2">
         <p className="text-sm text-muted-foreground">
           {t("auth.noAccount")}{" "}
           <Link href="/register" className="text-primary hover:underline">
             {t("auth.signUp")}
+          </Link>
+        </p>
+        <p className="text-sm text-muted-foreground">
+          {t("portal.auth.studentPrompt")}{" "}
+          <Link href="/register/student" className="text-primary hover:underline">
+            {t("portal.auth.studentSignUp")}
           </Link>
         </p>
       </CardFooter>

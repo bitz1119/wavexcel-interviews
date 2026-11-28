@@ -1,0 +1,25 @@
+# Caddy gets and renews HTTPS certificates automatically (Let's Encrypt).
+# Both domains must point (DNS A record) at the server's public IP first.
+
+{
+	email {$ACME_EMAIL}
+}
+
+# Web app + voice relay on one domain.
+{$APP_DOMAIN} {
+	encode zstd gzip
+
+	# Voice relay WebSocket: wss://APP_DOMAIN/ws/openai-voice
+	handle /ws/openai-voice* {
+		reverse_proxy 127.0.0.1:8767
+	}
+
+	handle {
+		reverse_proxy 127.0.0.1:3000
+	}
+}
+
+# Self-hosted Supabase (API, Auth, Storage, Studio behind its login).
+{$SUPABASE_DOMAIN} {
+	reverse_proxy 127.0.0.1:8000
+}
