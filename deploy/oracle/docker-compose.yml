@@ -1,0 +1,77 @@
+# WaveXcel Interviews on one server (Oracle Cloud Always Free, or any VPS).
+# Full guide: docs/DEPLOY_ORACLE.md
+#
+#   cp .env.example .env    # fill it in
+#   docker compose up -d --build                     # web app + HTTPS
+#   docker compose --profile voice up -d --build     # ...plus the voice relay
+#
+# Supabase runs from its own official compose project (~/supabase-docker),
+# reachable on 127.0.0.1:8000. Caddy publishes it at https://$SUPABASE_DOMAIN.
+
+name: wavexcel
+
+services:
+  web:
+    build:
+      context: ../..
+      dockerfile: Dockerfile.web
+      args:
+        NEXT_PUBLIC_SUPABASE_URL: https://${SUPABASE_DOMAIN:?set SUPABASE_DOMAIN in .env}
+        NEXT_PUBLIC_SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY:?set SUPABASE_ANON_KEY in .env}
+        NEXT_PUBLIC_APP_URL: https://${APP_DOMAIN:?set APP_DOMAIN in .env}
+        NEXT_PUBLIC_VOICE_RELAY_PRIMARY: openai
+        NEXT_PUBLIC_OPENAI_VOICE_RELAY_URL: wss://${APP_DOMAIN}/ws/openai-voice
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # The browser and the server must use the same public Supabase URL:
+      # signed links for recordings are built from it.
+      SUPABASE_URL: https://${SUPABASE_DOMAIN}
+      NEXT_PUBLIC_SUPABASE_URL: https://${SUPABASE_DOMAIN}
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY}
+      NEXT_PUBLIC_APP_URL: https://${APP_DOMAIN}
+      NEXT_PUBLIC_VOICE_RELAY_PRIMARY: openai
+      NEXT_PUBLIC_OPENAI_VOICE_RELAY_URL: wss://${APP_DOMAIN}/ws/openai-voice
+      NODE_ENV: production
+    ports:
+      - "127.0.0.1:3000:3000"
+
+  relay:
+    profiles: ["voice"]
+    build:
+      context: ../..
+      dockerfile: Dockerfile.relay
+    restart: unless-stopped
+    # Only what the relay needs; no database keys.
+    environment:
+      NODE_ENV: production
+      PORT: "8767"
+      NEXT_PUBLIC_APP_URL: https://${APP_DOMAIN}
+      SESSION_TOKEN_SECRET: ${SESSION_TOKEN_SECRET:?set SESSION_TOKEN_SECRET in .env}
+      AZURE_OPENAI_ENDPOINT: ${AZURE_OPENAI_ENDPOINT:-}
+      AZURE_OPENAI_API_KEY: ${AZURE_OPENAI_API_KEY:-}
+      AZURE_OPENAI_DEPLOYMENT: ${AZURE_OPENAI_DEPLOYMENT:-gpt-realtime}
+      AZURE_OPENAI_VOICE: ${AZURE_OPENAI_VOICE:-ash}
+      VOICE_ASR_PRIMARY: openai
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    ports:
+      - "127.0.0.1:8767:8767"
+
+  caddy:
+    image: caddy:2.10
+    restart: unless-stopped
+    # Host networking lets Caddy reach the web app, the relay and Supabase
+    # (127.0.0.1:8000) and serve ports 80/443 directly.
+    network_mode: host
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN}
+      SUPABASE_DOMAIN: ${SUPABASE_DOMAIN}
+      ACME_EMAIL: ${ACME_EMAIL:?set ACME_EMAIL in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:

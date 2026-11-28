@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Single-server self-hosting: `Dockerfile.web`, `Dockerfile.relay` and `deploy/oracle/` (Docker Compose with the web app, voice relay and Caddy HTTPS), with `docs/DEPLOY_ORACLE.md`.
+- Continuous deployment: `.github/workflows/deploy.yml` deploys each commit to the server over SSH after CI passes on `main`, using `deploy/oracle/deploy.sh` (build first, swap containers, health check, lists new migrations). Setup in `docs/CI_CD.md`.
+
 - Optional Qwen realtime and Qwen Audio streaming transcription for the primary voice relay; Seed remains the default.
 - Isolated local web/voice launcher using a gitignored `.env.testing.local` and loopback backend checks.
 - Developer API access to session reports with refreshed media URLs and owner-scoped practice history/reports.

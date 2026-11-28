@@ -1,0 +1,32 @@
+# Voice relay image (WebSocket server). Runs next to the web app on a single
+# server (deploy/oracle/docker-compose.yml) or on any Docker host.
+# See docs/DEPLOY_ORACLE.md.
+#
+# Default: Azure OpenAI Realtime relay.
+# For the Doubao relay set RELAY_SCRIPT=server/voice-relay.ts.
+#
+#   docker build -f Dockerfile.relay -t wavexcel-voice-relay .
+#   docker run -p 8767:8767 --env-file .env.relay wavexcel-voice-relay
+
+FROM node:22-slim
+
+WORKDIR /app
+ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 \
+    NPM_CONFIG_UPDATE_NOTIFIER=false
+
+# tsx and ws are dev dependencies, so install those too.
+COPY package.json package-lock.json .npmrc ./
+COPY vendor ./vendor
+RUN npm ci --include=dev --ignore-scripts --no-audit --no-fund
+
+COPY tsconfig.json ./
+COPY server ./server
+COPY src ./src
+
+ENV NODE_ENV=production \
+    RELAY_SCRIPT=server/openai-voice-relay.ts \
+    PORT=8767
+EXPOSE 8767
+
+USER node
+CMD ["sh", "-c", "exec npx tsx \"$RELAY_SCRIPT\""]

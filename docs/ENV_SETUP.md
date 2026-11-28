@@ -144,6 +144,10 @@ you add AI keys. The script refuses to run against a non-local database unless
 
 ## Production checklist
 
+Self-hosting on one server (Google Cloud, Oracle Cloud or any Ubuntu VM)?
+Follow [DEPLOY_ORACLE.md](DEPLOY_ORACLE.md), then [CI_CD.md](CI_CD.md) to deploy
+automatically on every push to `main`.
+
 - Use a **hosted Supabase project** and run the migrations (`npx supabase@2 db push`).
 - `NEXT_PUBLIC_APP_URL` and relay URLs must be `https://` / `wss://`.
 - Set the same `SESSION_TOKEN_SECRET` on the web app and every relay.

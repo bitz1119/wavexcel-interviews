@@ -1,0 +1,12 @@
+node_modules
+**/node_modules
+.next
+.git
+# Secrets must never enter an image, at any depth (e.g. deploy/oracle/.env)
+**/.env
+**/.env.*
+!**/.env.example
+tests
+docs
+supabase/.temp
+*.tsbuildinfo
