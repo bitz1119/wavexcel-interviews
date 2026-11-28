@@ -6,10 +6,12 @@ interface InterviewContext {
   interview: Tables<"interviews"> & { questions: Tables<"questions">[] };
   conversationHistory: LLMMessage[];
   currentQuestionIndex: number;
+  /** One-line test result for the current CODING question, e.g. "7/10 tests passed (2 attempts)". */
+  currentCodeResult?: string | null;
 }
 
 export function buildInterviewerPrompt(ctx: InterviewContext): LLMMessage[] {
-  const { interview, conversationHistory, currentQuestionIndex } = ctx;
+  const { interview, conversationHistory, currentQuestionIndex, currentCodeResult } = ctx;
 
   const formattedQuestions = interview.questions
     .map((q, i) => {
@@ -100,6 +102,10 @@ CODING QUESTIONS:
 - Encourage them to think aloud and explain their approach as they code
 - After they finish coding, ask about their thought process, time/space complexity, and possible improvements
 - Do NOT move on until they have written code AND explained their approach
+- The editor has Run (sample tests) and Submit (all tests, including hidden ones). Encourage them to Submit before moving on
+- If their submission fails some tests, ask which edge cases they considered and how they would debug it — do not tell them the fix
+- NEVER guess at or reveal the hidden test inputs or expected outputs${currentCodeResult ? `
+- LATEST SUBMISSION FOR THE CURRENT QUESTION: ${currentCodeResult}` : ""}
 
 RESEARCH QUESTIONS:
 - For RESEARCH questions, the goal is to extract as much detailed information as possible on the topic

@@ -82,6 +82,38 @@ const INTERVIEWS: Array<{ subjects: string[]; level: SubjectLevel; perSubject: n
   { subjects: ["os", "cn"], level: 2, perSubject: 2, title: "Core CS Viva — OS & Networks", students: [1, 3, 5] },
 ];
 
+/** Sample auto-graded results for CODING questions with test cases. */
+function codeResultsFor(
+  ability: Ability,
+  answered: Array<{ id: string; testCases: Array<{ hidden: boolean }> | null }>,
+  at: Date,
+): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const q of answered) {
+    const cases = q.testCases ?? [];
+    if (cases.length === 0) continue;
+    const total = cases.length;
+    const passed = { excellent: total, good: total - 1, average: Math.ceil(total / 2), weak: 1 }[ability];
+    const attempts = { excellent: 1, good: 2, average: 3, weak: 4 }[ability];
+    // Visible cases pass first; the misses are the hidden edge cases.
+    out[q.id] = {
+      language: "python",
+      passed,
+      total,
+      status: passed === total ? "passed" : "failed",
+      attempts,
+      submittedAt: at.toISOString(),
+      cases: cases.map((c, i) => ({
+        passed: i < passed,
+        status: i < passed ? "passed" : ability === "weak" && i === total - 1 ? "time_limit" : "wrong_answer",
+        timeMs: 20 + i * 7,
+        hidden: c.hidden,
+      })),
+    };
+  }
+  return out;
+}
+
 const SCORE_RANGE: Record<Ability, [number, number]> = {
   excellent: [8, 10],
   good: [7, 8],
@@ -265,11 +297,13 @@ async function main() {
             probeOnShort: q.probeOnShort ?? true,
             options: q.options ?? null,
             description: q.description ?? null,
+            starterCode: q.starterCode ?? null,
+            testCases: q.testCases ?? null,
           })),
         )
-        .select("id, text, order"),
+        .select("id, text, order, testCases"),
       "create questions",
-    ) as Array<{ id: string; text: string; order: number }>;
+    ) as Array<{ id: string; text: string; order: number; testCases: Array<{ hidden: boolean }> | null }>;
     questions.sort((a, b) => a.order - b.order);
 
     for (const [k, studentIndex] of spec.students.entries()) {
@@ -328,6 +362,7 @@ async function main() {
             totalDurationSeconds: duration,
             activitySegments: [{ enteredAt: started.toISOString(), leftAt: inProgress ? null : completed.toISOString() }],
             antiCheatingLog: PROCTORING_LOG[ability](started.getTime(), k),
+            codeResults: codeResultsFor(ability, answered, completed),
             ...(inProgress
               ? {}
               : {

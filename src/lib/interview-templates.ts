@@ -6,6 +6,10 @@ export interface TemplateQuestion {
   order: number;
   probeOnShort?: boolean;
   isRequired?: boolean;
+  /** CODING only: editor template. */
+  starterCode?: { language: string; code: string };
+  /** CODING only: stdin/stdout cases for auto-grading. */
+  testCases?: Array<{ input: string; expectedOutput: string; hidden: boolean }>;
 }
 
 export interface InterviewTemplate {

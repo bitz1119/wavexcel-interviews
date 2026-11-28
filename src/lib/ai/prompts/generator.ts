@@ -41,7 +41,7 @@ GUIDELINES:
 - End with an open "anything else" question
 - Use OPEN_ENDED for free-text/verbal responses, SINGLE_CHOICE when the participant must pick exactly one option, MULTIPLE_CHOICE when multiple selections are allowed, CODING for programming/algorithm questions, and RESEARCH when the goal is to extract as much detailed information as possible on a topic
 - For SINGLE_CHOICE and MULTIPLE_CHOICE questions, ALWAYS provide 2-6 clear option strings in the "options" field
-- For CODING questions, set "options" to null. Write a clear problem statement in the question text. Include a "starterCode" object with "language" and "code" fields containing a code template for the participant.
+- For CODING questions, set "options" to null. Write a clear problem statement in the question text. Include a "starterCode" object with "language" and "code" fields containing a code template for the participant. Questions are auto-graded HackerRank-style: the program reads input from stdin and prints the answer to stdout. State the exact input and output format in the question text, make the starter code read stdin and print the result (for Java use "public class Main"), and include 4-6 "testCases" ({ "input", "expectedOutput", "hidden" }) — the first 2 visible (hidden: false) as worked examples, the rest hidden (hidden: true) covering edge cases (empty/minimum input, duplicates, large values). Expected outputs MUST be exactly correct.
 - Suggest time limits where appropriate
 - Assessment criteria should be specific dimensions the participant will be evaluated on (e.g. "Communication Skills", "Problem Solving Ability", "Cultural Fit")
 
@@ -71,7 +71,8 @@ OUTPUT VALID JSON ONLY (no markdown, no explanation):
       "isRequired": true,
       "options": { "options": ["string", "string", ...], "allowMultiple": false } | null,
       "followUpPrompts": ["string"],
-      "starterCode": { "language": "string", "code": "string" } | null
+      "starterCode": { "language": "string", "code": "string" } | null,
+      "testCases": [{ "input": "string", "expectedOutput": "string", "hidden": boolean }] | null
     }
   ],
   "recommendedSettings": {
@@ -128,7 +129,7 @@ QUESTION TYPES:
 - "OPEN_ENDED": Free-form text or verbal response. Set "options" to null.
 - "SINGLE_CHOICE": Participant picks exactly one option. MUST include "options" with 2-6 option strings.
 - "MULTIPLE_CHOICE": Participant can select more than one option. MUST include "options" with 2-6 option strings.
-- "CODING": A coding/programming question where the participant writes code. Set "options" to null.
+- "CODING": A coding/programming question where the participant writes code. Set "options" to null. Include "starterCode" that reads stdin and prints to stdout, and 4-6 "testCases" (first 2 visible, the rest hidden edge cases) with exactly correct expected outputs.
 - "RESEARCH": A deep-dive question for extracting comprehensive information on a topic. Set "options" to null.
 
 OUTPUT VALID JSON ONLY (no markdown, no explanation):
@@ -150,7 +151,8 @@ OUTPUT VALID JSON ONLY (no markdown, no explanation):
       "isRequired": true,
       "options": { "options": ["string", "string", ...], "allowMultiple": false } | null,
       "followUpPrompts": ["string"],
-      "starterCode": { "language": "string", "code": "string" } | null
+      "starterCode": { "language": "string", "code": "string" } | null,
+      "testCases": [{ "input": "string", "expectedOutput": "string", "hidden": boolean }] | null
     }
   ],
   "recommendedSettings": {

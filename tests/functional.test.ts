@@ -230,6 +230,93 @@ test("code editor loads Monaco with the secured DOMPurify dependency", async () 
   await context.close();
 });
 
+test("code runner panel runs samples, submits hidden tests and never shows hidden case details", async () => {
+  const context = await browser.newContext({ locale: "en-US" });
+  const page = await context.newPage();
+  const pageErrors: string[] = [];
+  page.on("pageerror", (error) => pageErrors.push(error.message));
+
+  let submitted = false;
+  const mutationBodies: Array<{ procedure: string; input: Record<string, unknown> }> = [];
+  const passCase = { index: 0, hidden: false, passed: true, status: "passed", timeMs: 12, input: "1 2", expectedOutput: "3", stdout: "3\n", stderr: "" };
+  const responses: Record<string, () => unknown> = {
+    "codeRunner.getForQuestion": () => ({
+      runnerConfigured: true,
+      languages: [{ value: "python", label: "Python 3" }],
+      visible: [{ input: "1 2", expectedOutput: "3" }],
+      hiddenCount: 2,
+      lastResult: submitted
+        ? { language: "python", passed: 2, total: 3, status: "failed", attempts: 1, submittedAt: "2026-01-01T00:00:00Z", cases: [] }
+        : null,
+    }),
+    "codeRunner.run": () => ({
+      kind: "grade",
+      grade: { passed: 1, total: 1, message: "", status: "passed", cases: [passCase] },
+    }),
+    "codeRunner.submit": () => {
+      submitted = true;
+      return {
+        grade: {
+          passed: 2,
+          total: 3,
+          message: "",
+          status: "failed",
+          cases: [
+            passCase,
+            { index: 1, hidden: true, passed: true, status: "passed", timeMs: 10 },
+            { index: 2, hidden: true, passed: false, status: "wrong_answer", timeMs: 9 },
+          ],
+        },
+      };
+    },
+  };
+  await page.route("**/api/trpc/codeRunner.**", async (route) => {
+    const url = new URL(route.request().url());
+    const procedures = url.pathname.replace(/^.*\/api\/trpc\//, "").split(",");
+    if (route.request().method() === "POST") {
+      const body = JSON.parse(route.request().postData() ?? "{}") as Record<string, { json: Record<string, unknown> }>;
+      procedures.forEach((procedure, i) => mutationBodies.push({ procedure, input: body[String(i)]?.json ?? {} }));
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(procedures.map((p) => ({ result: { data: { json: responses[p]?.() ?? null } } }))),
+    });
+  });
+
+  await page.goto(`${baseUrl}/functional-tests/code-runner`);
+  const panel = page.getByTestId("code-run-panel");
+  await panel.waitFor({ state: "visible", timeout: 20_000 });
+  await page.locator(".monaco-editor").waitFor({ state: "visible", timeout: 20_000 });
+  assert.ok(((await panel.textContent()) ?? "").includes("1 sample + 2 hidden"));
+  assert.ok(((await panel.textContent()) ?? "").includes("2 hidden tests also run when you Submit"));
+
+  await panel.getByRole("button", { name: "Run" }).click();
+  await page.getByTestId("code-grade-summary").waitFor({ state: "visible", timeout: 10_000 });
+  assert.equal((await page.getByTestId("code-grade-summary").textContent())?.trim(), "1/1 sample tests passed");
+
+  await panel.getByRole("button", { name: "Submit" }).click();
+  await waitForCondition(
+    async () => ((await page.getByTestId("code-grade-summary").textContent()) ?? "").includes("2/3 tests passed"),
+    10_000,
+    "Expected the submission summary",
+  );
+  const caseRows = page.getByTestId("code-run-case");
+  assert.equal(await caseRows.count(), 3);
+  assert.ok(((await caseRows.nth(2).textContent()) ?? "").includes("Hidden test 3"));
+  assert.ok(((await caseRows.nth(2).textContent()) ?? "").includes("Wrong answer"));
+  await caseRows.nth(2).click();
+  assert.equal(await caseRows.nth(2).getByText("Input").count(), 0, "hidden cases never expand to show input");
+  await page.getByTestId("code-last-result").waitFor({ state: "visible", timeout: 5_000 });
+  assert.equal((await page.getByTestId("code-last-result").textContent())?.trim(), "Submitted: 2/3");
+
+  const submit = mutationBodies.find((m) => m.procedure === "codeRunner.submit");
+  assert.equal(submit?.input.language, "python");
+  assert.ok(String(submit?.input.code).includes("sys.stdin"), "the editor's current code is submitted");
+  assert.deepEqual(pageErrors, []);
+  await context.close();
+});
+
 test("whiteboard renders and Mermaid conversion works with patched dependencies", async () => {
   const context = await browser.newContext({ locale: "en-US" });
   const page = await context.newPage();

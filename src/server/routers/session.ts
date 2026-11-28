@@ -5,6 +5,7 @@ import { z } from "zod";
 import { assertMinRole, filterAccessibleProjectIds, getEffectiveProjectRole, hasProjectAccess, protectedProcedure, publicProcedure, router, type MemberRole } from "../trpc";
 import { issueSessionCookie, requireSessionAccess } from "../session-access";
 import { takeToken } from "@/lib/public-rate-limit";
+import { interviewForParticipant } from "@/lib/code-runner/test-cases";
 
 const TEN_MINUTES = 10 * 60 * 1000;
 // Whole campuses often share one public IP, so the per-IP ceiling is generous;
@@ -106,7 +107,7 @@ export const sessionRouter = router({
       const session = sessionJson as { id: string };
       await issueSessionCookie(session.id);
 
-      return { sessionId: session.id, interview };
+      return { sessionId: session.id, interview: interviewForParticipant(interview) };
     }),
 
   createPreview: protectedProcedure
@@ -238,7 +239,7 @@ export const sessionRouter = router({
 
         if (existingSession) {
           await issueSessionCookie(existingSession.id);
-          return { sessionId: existingSession.id, interview, isExisting: true };
+          return { sessionId: existingSession.id, interview: interviewForParticipant(interview), isExisting: true };
         }
       }
 
@@ -265,7 +266,7 @@ export const sessionRouter = router({
 
       const session = sessionJson as { id: string };
       await issueSessionCookie(session.id);
-      return { sessionId: session.id, interview, isExisting: false };
+      return { sessionId: session.id, interview: interviewForParticipant(interview), isExisting: false };
     }),
 
   getById: publicProcedure
@@ -291,7 +292,16 @@ export const sessionRouter = router({
 
       if (access === "participant") {
         // Students must not see the AI evaluation or integrity log of their own session.
-        return { ...session, summary: null, insights: null, sentiment: null, themes: [], antiCheatingLog: [] };
+        return {
+          ...session,
+          interview: interviewForParticipant(session.interview),
+          summary: null,
+          insights: null,
+          sentiment: null,
+          themes: [],
+          antiCheatingLog: [],
+          codeResults: {},
+        };
       }
       return session;
     }),

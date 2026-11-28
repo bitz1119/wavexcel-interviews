@@ -1,5 +1,6 @@
 "use client";
 
+import { parseTestCases } from "@/lib/code-runner/test-cases";
 import { QUESTION_TYPE_STYLES, QuestionCard } from "@/components/interview/question-card";
 import { useOrg } from "@/components/org-provider";
 import { AiButton } from "@/components/ui/ai-button";
@@ -466,6 +467,8 @@ export function AIGenerator({ projectId }: { projectId?: string } = {}) {
         starterCode: q.starterCode
           ? { ...q.starterCode, language: q.starterCode.language.toLowerCase() }
           : undefined,
+        // AI output is untrusted: keep only well-formed cases.
+        testCases: q.testCases ? parseTestCases(q.testCases) : undefined,
       })));
     } catch {
       toast({ title: "Generation failed", description: "Please try again or create the interview manually.", variant: "destructive" });
@@ -517,6 +520,8 @@ export function AIGenerator({ projectId }: { projectId?: string } = {}) {
         starterCode: q.starterCode
           ? { ...q.starterCode, language: q.starterCode.language.toLowerCase() }
           : undefined,
+        // AI output is untrusted: keep only well-formed cases.
+        testCases: q.testCases ? parseTestCases(q.testCases) : undefined,
       })));
       setFeedback("");
       setEditingIndex(null);
@@ -565,6 +570,7 @@ export function AIGenerator({ projectId }: { projectId?: string } = {}) {
             options: q.options ?? undefined,
             followUpPrompts: q.followUpPrompts ?? undefined,
             starterCode: q.type === "CODING" && q.starterCode ? q.starterCode : undefined,
+            testCases: q.type === "CODING" && q.testCases?.length ? q.testCases : undefined,
           })
         )
       );

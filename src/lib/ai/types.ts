@@ -70,4 +70,6 @@ export interface GeneratedQuestion {
   followUpPrompts?: string[];
   /** Starter code template for CODING questions. */
   starterCode?: { language: string; code: string };
+  /** stdin/stdout test cases for CODING questions (hidden ones are only run on Submit). */
+  testCases?: Array<{ input: string; expectedOutput: string; hidden: boolean }>;
 }

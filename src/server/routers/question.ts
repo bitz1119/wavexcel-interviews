@@ -1,5 +1,6 @@
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
+import { testCasesSchema } from "@/lib/code-runner/test-cases";
 import { protectedProcedure, router } from "../trpc";
 import { getOrgMembership, assertMinRole, hasProjectAccess, filterAccessibleProjectIds, getEffectiveProjectRole, type MemberRole } from "../trpc";
 
@@ -19,6 +20,8 @@ const questionInput = z.object({
     .object({ language: z.string(), code: z.string() })
     .nullable()
     .optional(),
+  /** stdin/stdout cases for CODING questions; hidden ones are never shown to students. */
+  testCases: testCasesSchema.nullable().optional(),
   validationRules: z.any().optional(),
   followUpPrompts: z.any().optional(),
   probeOnShort: z.boolean().default(true),

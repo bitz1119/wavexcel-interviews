@@ -1,3 +1,4 @@
+import { loadCodeResultsForReport } from "@/server/code-results";
 import { svgDataUrlToPng } from "@/lib/ai/convert-svg";
 import { extractJson } from "@/lib/ai/extract-json";
 import { buildSummaryPrompt } from "@/lib/ai/prompts/summary";
@@ -201,6 +202,7 @@ async function generateSummary(
     const drawingsInput =
       whiteboardDrawings.length > 0 ? whiteboardDrawings : null;
     const codeInput = codeSnippetsInput.length > 0 ? codeSnippetsInput : null;
+    const codeTests = await loadCodeResultsForReport(sessionId);
 
     const promptMessages = buildSummaryPrompt(
       interviewTitle,
@@ -211,6 +213,7 @@ async function generateSummary(
       language,
       drawingsInput,
       codeInput,
+      codeTests,
     );
 
     let response;
@@ -242,6 +245,7 @@ async function generateSummary(
           language,
           textOnlyDrawings,
           codeInput,
+          codeTests,
         );
         response = await provider.generateResponse({
           messages: fallbackMessages,

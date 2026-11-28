@@ -42,6 +42,7 @@ export interface InterviewContext {
   followUpDepth: string;
   startQuestionIndex?: number;
   questions: Array<{
+  id?: string;
   text: string;
   type: string;
   description?: string | null;

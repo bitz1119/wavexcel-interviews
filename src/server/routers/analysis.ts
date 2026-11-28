@@ -1,3 +1,4 @@
+import { parseCodeResults } from "@/lib/code-runner/report";
 import { extractStoragePath, mergeScreenshotEntries, resolveRecoveredPlaybackRecording, screenshotEntryFromStorageObject, type SessionRecordingEntry, type SessionScreenshotEntry } from "@/lib/session-media";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { TRPCError } from "@trpc/server";
@@ -40,7 +41,7 @@ export const analysisRouter = router({
       const { data: session } = await ctx.supabase
         .from("sessions")
         .select(
-          `*, interview:interviews!inner(userId, title, objective, projectId, project:projects!inner(organizationId)), messages(*)`,
+          `*, interview:interviews!inner(userId, title, objective, projectId, project:projects!inner(organizationId), questions(id, text, order, type)), messages(*)`,
         )
         .eq("id", input.sessionId)
         .order("timestamp", { referencedTable: "messages", ascending: true })
@@ -131,7 +132,17 @@ export const analysisRouter = router({
         }
       }
 
+      // Auto-graded coding results, in question order.
+      const storedCode = parseCodeResults(session.codeResults);
+      const codeTestResults = [...((session.interview as { questions?: Array<{ id: string; text: string; order: number }> }).questions ?? [])]
+        .sort((a, b) => a.order - b.order)
+        .flatMap((q, i) => {
+          const r = storedCode[q.id];
+          return r ? [{ questionNumber: i + 1, questionText: q.text, ...r }] : [];
+        });
+
       return {
+        codeTestResults,
         interviewTitle: interview.title,
         interviewObjective: interview.objective,
         participantName: session.participantName,

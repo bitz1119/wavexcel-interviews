@@ -1,3 +1,4 @@
+import { codeResultLine } from "@/lib/code-runner/report";
 import { buildInterviewerPrompt } from "@/lib/ai/prompts/interviewer";
 import { getProvider } from "@/lib/ai/registry";
 import type { LLMMessage } from "@/lib/ai/types";
@@ -37,7 +38,7 @@ export async function POST(req: Request) {
     // The interview is derived from the session, never trusted from the client.
     const { data: session } = await supabaseAdmin
       .from("sessions")
-      .select("interviewId, status")
+      .select("interviewId, status, codeResults")
       .eq("id", sessionId)
       .single();
     if (!session) {
@@ -79,6 +80,10 @@ export async function POST(req: Request) {
       interview: interview as any,
       conversationHistory,
       currentQuestionIndex: currentQuestionIndex ?? 0,
+      currentCodeResult: codeResultLine(
+        session.codeResults,
+        (interview.questions as { id: string }[] | null)?.[currentQuestionIndex ?? 0]?.id,
+      ),
     });
 
     const response = await provider.generateResponse({

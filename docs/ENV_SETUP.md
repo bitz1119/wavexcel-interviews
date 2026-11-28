@@ -87,6 +87,25 @@ See `.env.example` for the full list of Doubao/Qwen tuning options.
 
 ---
 
+## Level 2b — run students' code (coding questions)
+
+Lets students **Run** their code against sample tests and **Submit** it against
+hidden tests; results go into the AI report and the "Coding Tests" card.
+Without it, students can still write code and the AI still reviews it — there
+is just no Run button.
+
+| Variable | Value |
+|---|---|
+| `CODE_RUNNER_URL` | Your Judge0 server, e.g. `http://10.0.0.5:2358` (self-hosted) or `https://judge0-ce.p.rapidapi.com` |
+| `CODE_RUNNER_AUTH_TOKEN` | Judge0 `AUTHN_TOKEN` (self-hosted) or your RapidAPI key |
+
+Setup steps, limits and a local mock: **`deploy/judge0/README.md`**.
+
+Add test cases on any CODING question (Interviews → Content → edit the
+question). Subject Library DSA questions already include them.
+
+---
+
 ## Level 3 — optional
 
 | Variable | Purpose |
@@ -131,3 +150,4 @@ you add AI keys. The script refuses to run against a non-local database unless
 - Keep `SUPABASE_SERVICE_ROLE_KEY`, AI keys and Azure keys only on the server —
   never in variables that start with `NEXT_PUBLIC_`.
 - Run `npm run seed:demo` only against a separate demo database.
+- Run Judge0 on its own VM with port 2358 reachable **only** from the web server.
