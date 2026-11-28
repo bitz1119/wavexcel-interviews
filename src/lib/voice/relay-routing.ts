@@ -13,6 +13,12 @@ export interface RelayUrlOptions {
   browserProtocol?: string;
   browserHost?: string;
   primaryPreference?: RelayPrimaryPreference;
+  /**
+   * True when the primary relay speaks Indian languages (Sarvam ASR/TTS), so
+   * Hindi interviews follow primaryPreference instead of forcing OpenAI first.
+   * Defaults to NEXT_PUBLIC_VOICE_RELAY_INDIC === "true".
+   */
+  voiceRelayIndic?: boolean;
 }
 
 export interface RelaySocketLike {
@@ -204,7 +210,8 @@ export function buildRelayTargets(options: RelayUrlOptions): RelayTarget[] {
   // The primary relay's Doubao voices are Chinese/English only, so Hindi
   // interviews start on the Azure OpenAI Realtime relay, which speaks and
   // transcribes Hindi. The primary relay stays as the fallback.
-  if (isHindiVoiceLanguage(options.language)) {
+  const voiceRelayIndic = options.voiceRelayIndic ?? process.env.NEXT_PUBLIC_VOICE_RELAY_INDIC === "true";
+  if (isHindiVoiceLanguage(options.language) && !voiceRelayIndic) {
     return [
       { kind: "openai", url: openAiRelayUrl },
       { kind: "voice", url: voiceRelayUrl },

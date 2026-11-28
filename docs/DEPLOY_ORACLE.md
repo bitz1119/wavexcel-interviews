@@ -199,6 +199,9 @@ Fill in:
   `AZURE_OPENAI_DEPLOYMENT`, or just `OPENAI_API_KEY` (OpenAI's Realtime API,
   model `gpt-realtime`; Azure is used when both are set). The
   **Configure voice relay** workflow can set these for you (docs/CI_CD.md).
+- For Indian English and Hindi voice: `SARVAM_API_KEY` (Sarvam speech-to-text,
+  text-to-speech and interviewer model). It runs as a second relay on
+  `wss://APP_DOMAIN/ws/voice` and is used first when set.
 
 > **Using hosted Supabase instead of step 6?** Set `SUPABASE_DOMAIN` to your
 > project's host (`<ref>.supabase.co`) and delete the `{$SUPABASE_DOMAIN}`

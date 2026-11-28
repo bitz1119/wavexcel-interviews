@@ -5,7 +5,9 @@ name: Configure voice relay
 # and redeploys the commit that is already live, which starts the relay
 # (deploy.sh adds the "voice" profile once a key is present).
 #
-# Secrets (set one option):
+# Secrets (set at least one option; Sarvam and OpenAI can be combined):
+#   Sarvam:       SARVAM_API_KEY   (optional SARVAM_TTS_SPEAKER, default shubh)
+#                 Indian English + Hindi relay; becomes the primary relay.
 #   OpenAI:       OPENAI_API_KEY   (optional OPENAI_REALTIME_MODEL, default gpt-realtime)
 #   Azure OpenAI: AZURE_OPENAI_ENDPOINT + AZURE_OPENAI_API_KEY
 #                 (optional AZURE_OPENAI_DEPLOYMENT, default gpt-realtime)
@@ -33,13 +35,17 @@ jobs:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           AZURE_OPENAI_ENDPOINT: ${{ secrets.AZURE_OPENAI_ENDPOINT }}
           AZURE_OPENAI_API_KEY: ${{ secrets.AZURE_OPENAI_API_KEY }}
+          SARVAM_API_KEY: ${{ secrets.SARVAM_API_KEY }}
         run: |
+          found=""
+          [ -n "$SARVAM_API_KEY" ] && { echo "Sarvam relay: yes (primary)"; found=1; }
           if [ -n "$AZURE_OPENAI_ENDPOINT" ] && [ -n "$AZURE_OPENAI_API_KEY" ]; then
-            echo "Using Azure OpenAI"
+            echo "OpenAI relay: Azure OpenAI"; found=1
           elif [ -n "$OPENAI_API_KEY" ]; then
-            echo "Using OpenAI"
-          else
-            echo "::error title=No realtime key::Add the OPENAI_API_KEY secret (or AZURE_OPENAI_ENDPOINT + AZURE_OPENAI_API_KEY) and run again."
+            echo "OpenAI relay: OpenAI"; found=1
+          fi
+          if [ -z "$found" ]; then
+            echo "::error title=No voice key::Add the SARVAM_API_KEY or OPENAI_API_KEY secret (or AZURE_OPENAI_ENDPOINT + AZURE_OPENAI_API_KEY) and run again."
             exit 1
           fi
 
@@ -62,6 +68,8 @@ jobs:
           AZURE_OPENAI_ENDPOINT: ${{ secrets.AZURE_OPENAI_ENDPOINT }}
           AZURE_OPENAI_API_KEY: ${{ secrets.AZURE_OPENAI_API_KEY }}
           AZURE_OPENAI_DEPLOYMENT: ${{ secrets.AZURE_OPENAI_DEPLOYMENT }}
+          SARVAM_API_KEY: ${{ secrets.SARVAM_API_KEY }}
+          SARVAM_TTS_SPEAKER: ${{ secrets.SARVAM_TTS_SPEAKER }}
         run: |
           cat > remote.sh <<'EOF'
           set -euo pipefail
@@ -87,7 +95,7 @@ jobs:
             echo "Set $key"
           }
 
-          for k in OPENAI_API_KEY OPENAI_REALTIME_MODEL AZURE_OPENAI_ENDPOINT AZURE_OPENAI_API_KEY AZURE_OPENAI_DEPLOYMENT; do
+          for k in OPENAI_API_KEY OPENAI_REALTIME_MODEL AZURE_OPENAI_ENDPOINT AZURE_OPENAI_API_KEY AZURE_OPENAI_DEPLOYMENT SARVAM_API_KEY SARVAM_TTS_SPEAKER; do
             v="${!k:-}"
             [ -n "$v" ] && upsert "$k" "$v"
           done
@@ -103,24 +111,34 @@ jobs:
           REPO_DIR="$REPO" bash "$REPO/deploy/oracle/deploy.sh" "$SHA"
 
           cd "$REPO/deploy/oracle"
-          echo "Waiting for the relay"
-          for _ in $(seq 1 24); do
-            state="$(docker compose --profile voice ps --format '{{.State}}' relay 2>/dev/null || true)"
-            [ "$state" = "running" ] && break
+          SERVICES=()
+          grep -Eq '^(AZURE_OPENAI_API_KEY|OPENAI_API_KEY)=.+' .env && SERVICES+=(relay)
+          grep -Eq '^SARVAM_API_KEY=.+' .env && SERVICES+=(relay-sarvam)
+          failed=""
+          for svc in "${SERVICES[@]}"; do
+            echo "Waiting for $svc"
+            state=""
+            for _ in $(seq 1 24); do
+              state="$(docker compose --profile voice --profile sarvam ps --format '{{.State}}' "$svc" 2>/dev/null || true)"
+              [ "$state" = "running" ] && break
+              sleep 5
+            done
             sleep 5
+            docker compose --profile voice --profile sarvam ps "$svc"
+            # Startup lines only: provider, model, voice. No keys are logged.
+            docker compose --profile voice --profile sarvam logs --tail=30 "$svc" | grep -iE 'listening|provider|asr|tts|relay llm|error|missing' || true
+            if [ "$state" != "running" ] || docker compose --profile voice --profile sarvam logs --tail=50 "$svc" \
+                | grep -qE 'Missing realtime credentials|Missing SARVAM_API_KEY|Relay auth is not configured'; then
+              echo "::error::$svc is not running correctly"; failed=1
+            else
+              echo "$svc is up"
+            fi
           done
-          docker compose --profile voice ps relay
-          sleep 5
-          # Startup lines only: provider, model, voice. No keys are logged.
-          docker compose --profile voice logs --tail=20 relay | grep -iE 'listening|provider|asr|error|missing' || true
-          [ "$state" = "running" ] || { echo "::error::The relay is not running"; exit 1; }
-          if docker compose --profile voice logs --tail=50 relay | grep -qE 'Missing realtime credentials|Relay auth is not configured'; then
-            echo "::error::The relay is not configured correctly"; exit 1
-          fi
-          echo "Voice relay is up behind wss://<APP_DOMAIN>/ws/openai-voice"
+          [ -z "$failed" ] || exit 1
+          echo "Relays: wss://<APP_DOMAIN>/ws/voice (Sarvam) and wss://<APP_DOMAIN>/ws/openai-voice (OpenAI)"
           EOF
           {
-            for k in REPO_DIR OPENAI_API_KEY OPENAI_REALTIME_MODEL AZURE_OPENAI_ENDPOINT AZURE_OPENAI_API_KEY AZURE_OPENAI_DEPLOYMENT; do
+            for k in REPO_DIR OPENAI_API_KEY OPENAI_REALTIME_MODEL AZURE_OPENAI_ENDPOINT AZURE_OPENAI_API_KEY AZURE_OPENAI_DEPLOYMENT SARVAM_API_KEY SARVAM_TTS_SPEAKER; do
               printf 'export %s=%q\n' "$k" "${!k}"
             done
             cat remote.sh

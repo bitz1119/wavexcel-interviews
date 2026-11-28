@@ -14,6 +14,11 @@
 		reverse_proxy 127.0.0.1:8767
 	}
 
+	# Sarvam relay WebSocket: wss://APP_DOMAIN/ws/voice
+	handle /ws/voice* {
+		reverse_proxy 127.0.0.1:8766
+	}
+
 	handle {
 		reverse_proxy 127.0.0.1:3000
 	}

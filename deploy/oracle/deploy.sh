@@ -54,6 +54,15 @@ PROFILES=()
 if grep -Eq '^(AZURE_OPENAI_API_KEY|OPENAI_API_KEY)=.+' .env; then
   PROFILES=(--profile voice)
 fi
+# Sarvam relay (Indian English + Hindi). With a Sarvam key it becomes the
+# primary relay in the browser, unless .env sets VOICE_RELAY_PRIMARY itself.
+if grep -Eq '^SARVAM_API_KEY=.+' .env; then
+  PROFILES+=(--profile sarvam)
+  if ! grep -Eq '^VOICE_RELAY_PRIMARY=.+' .env; then
+    export VOICE_RELAY_PRIMARY=voice
+  fi
+  export VOICE_RELAY_INDIC=true
+fi
 
 log "Building images (the current site keeps running meanwhile)"
 docker compose ${PROFILES[@]+"${PROFILES[@]}"} build --pull

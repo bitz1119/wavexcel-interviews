@@ -12,15 +12,24 @@ import {
   QWEN_AUDIO_ASR_URL, buildQwenAudioTask, buildQwenAudioTaskFinish,
   createQwenAudioAsrState, parseQwenAudioAsrResponse,
 } from "./qwen-audio-asr";
+import {
+  buildSarvamAsrUrl, buildSarvamAudioInput, buildSarvamEnd,
+  createSarvamAsrState, parseSarvamAsrResponse,
+} from "./sarvam-asr";
 
-export type AsrProvider = "seed" | "qwen" | "qwen-audio";
+export type AsrProvider = "seed" | "qwen" | "qwen-audio" | "sarvam";
 
 export function resolveAsrProvider(value?: string): AsrProvider {
   const provider = value?.trim().toLowerCase() || "seed";
-  if (provider !== "seed" && provider !== "qwen" && provider !== "qwen-audio") {
-    throw new Error("VOICE_ASR_PROVIDER must be seed, qwen or qwen-audio");
+  if (provider !== "seed" && provider !== "qwen" && provider !== "qwen-audio" && provider !== "sarvam") {
+    throw new Error("VOICE_ASR_PROVIDER must be seed, qwen, qwen-audio or sarvam");
   }
   return provider;
+}
+
+/** Name of the env var that holds the key for each provider (for error messages). */
+export function asrApiKeyEnvName(provider: AsrProvider): string {
+  return provider === "sarvam" ? "SARVAM_API_KEY" : provider === "seed" ? "DOUBAO_API_KEY" : "QWEN_ASR_API_KEY";
 }
 
 interface StreamingAsrOptions {
@@ -32,6 +41,9 @@ interface StreamingAsrOptions {
   requestId: string;
   config: BigModelAsrConfig;
   noiseThreshold?: number;
+  /** Sarvam only: STT model and mode overrides. */
+  sarvamModel?: string;
+  sarvamMode?: string;
 }
 
 type SocketFactory = (url: string, options: WebSocket.ClientOptions) => WebSocket;
@@ -43,17 +55,31 @@ export class StreamingAsrConnection {
   readonly removeAllListeners: WebSocket["removeAllListeners"];
   private readonly qwenState;
   private readonly qwenAudioState;
+  private readonly sarvamState = createSarvamAsrState();
   private sequence = 1;
   private finishing = false;
 
   constructor(private readonly options: StreamingAsrOptions, socketFactory: SocketFactory = createSocket) {
     this.qwenState = createQwenAsrState(options.config.language);
     this.qwenAudioState = createQwenAudioAsrState(options.config.language);
-    if (!options.apiKey.trim()) throw new Error(`Missing ${options.provider !== "seed" ? "QWEN_ASR_API_KEY" : "DOUBAO_API_KEY"}`);
-    this.socket = socketFactory(options.provider === "qwen" ? QWEN_ASR_URL : options.provider === "qwen-audio" ? QWEN_AUDIO_ASR_URL : BIGMODEL_ASR_URL, {
-      headers: options.provider !== "seed"
-        ? { Authorization: `Bearer ${options.apiKey}`, "OpenAI-Beta": "realtime=v1" }
-        : buildBigModelHeaders(options.appId || "", options.accessToken || "", options.requestId, options.resourceId, options.apiKey),
+    if (!options.apiKey.trim()) throw new Error(`Missing ${asrApiKeyEnvName(options.provider)}`);
+    const url = options.provider === "qwen" ? QWEN_ASR_URL
+      : options.provider === "qwen-audio" ? QWEN_AUDIO_ASR_URL
+        : options.provider === "sarvam"
+          ? buildSarvamAsrUrl({
+            language: options.config.language,
+            model: options.sarvamModel,
+            mode: options.sarvamMode,
+            silenceMs: options.config.endWindowSize,
+            threshold: options.noiseThreshold,
+          })
+          : BIGMODEL_ASR_URL;
+    this.socket = socketFactory(url, {
+      headers: options.provider === "sarvam"
+        ? { "API-SUBSCRIPTION-KEY": options.apiKey }
+        : options.provider !== "seed"
+          ? { Authorization: `Bearer ${options.apiKey}`, "OpenAI-Beta": "realtime=v1" }
+          : buildBigModelHeaders(options.appId || "", options.accessToken || "", options.requestId, options.resourceId, options.apiKey),
       handshakeTimeout: 10_000,
     });
     this.on = this.socket.on.bind(this.socket);
@@ -89,6 +115,8 @@ export class StreamingAsrConnection {
         try {
           if (this.options.provider === "qwen") {
             socket.send(JSON.stringify(buildQwenSessionUpdate(this.options.config.language, this.options.config.endWindowSize, this.options.noiseThreshold)));
+          } else if (this.options.provider === "sarvam") {
+            // Configuration is in the URL; wait for session.begin.
           } else if (this.options.provider === "qwen-audio") {
             socket.send(JSON.stringify(buildQwenAudioTask(this.options.requestId, this.options.config.language, this.options.config.endWindowSize, this.options.config.corpus, this.options.noiseThreshold)));
           } else {
@@ -101,14 +129,17 @@ export class StreamingAsrConnection {
         if (this.options.provider === "seed") return;
         try {
           const event = JSON.parse(data.toString());
-          if (this.options.provider === "qwen") {
+          if (this.options.provider === "sarvam") {
+            if (event.event === "session.begin") finish();
+            else if (event.event === "error" && event.is_fatal !== false) finish(new Error(event.message || event.code || "Sarvam ASR rejected the session"));
+          } else if (this.options.provider === "qwen") {
             if (event.type === "session.updated") finish();
             else if (event.type === "error") finish(new Error(event.error?.message || "Qwen ASR configuration rejected"));
           } else if (event.header?.task_id === this.options.requestId) {
             if (event.header.event === "task-started") finish();
             else if (event.header.event === "task-failed") finish(new Error(event.header.error_message || "Qwen Audio ASR task rejected"));
           }
-        } catch { finish(new Error("Invalid Qwen ASR configuration response")); }
+        } catch { finish(new Error("Invalid ASR configuration response")); }
       };
       socket.on("open", opened).on("message", configured).on("error", failed)
         .on("close", closed).on("unexpected-response", rejected);
@@ -117,7 +148,9 @@ export class StreamingAsrConnection {
 
   sendAudio(audio: Buffer): void {
     if (this.finishing || this.readyState !== WebSocket.OPEN) return;
-    this.socket.send(this.options.provider === "qwen"
+    this.socket.send(this.options.provider === "sarvam"
+      ? JSON.stringify(buildSarvamAudioInput(audio))
+      : this.options.provider === "qwen"
       ? JSON.stringify(buildQwenAudioAppend(audio))
       : this.options.provider === "qwen-audio" ? audio : buildBigModelAudioRequest(audio, ++this.sequence));
   }
@@ -125,14 +158,18 @@ export class StreamingAsrConnection {
   finish(): void {
     if (this.finishing || this.readyState !== WebSocket.OPEN) return;
     this.finishing = true;
-    this.socket.send(this.options.provider === "qwen"
+    this.socket.send(this.options.provider === "sarvam"
+      ? JSON.stringify(buildSarvamEnd())
+      : this.options.provider === "qwen"
       ? JSON.stringify(buildQwenSessionFinish())
       : this.options.provider === "qwen-audio" ? JSON.stringify(buildQwenAudioTaskFinish(this.options.requestId))
         : buildBigModelAudioRequest(Buffer.alloc(0), ++this.sequence, true));
   }
 
   parseMessage(data: Buffer): AsrResponse | null {
-    const response = this.options.provider === "qwen"
+    const response = this.options.provider === "sarvam"
+      ? parseSarvamAsrResponse(this.sarvamState, JSON.parse(data.toString()))
+      : this.options.provider === "qwen"
       ? parseQwenAsrResponse(this.qwenState, JSON.parse(data.toString()))
       : this.options.provider === "qwen-audio"
         ? parseQwenAudioAsrResponse(this.qwenAudioState, JSON.parse(data.toString()), this.options.requestId)

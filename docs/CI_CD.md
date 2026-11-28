@@ -142,6 +142,12 @@ From now on, every merge to `main` that passes CI is live in about
   (`OPENAI_API_KEY`, or `AZURE_OPENAI_ENDPOINT` + `AZURE_OPENAI_API_KEY`) and
   run **Actions → Configure voice relay**. It writes the key into `.env`
   (keeping a backup) and redeploys the live commit with the relay.
+- **Sarvam relay (Indian English + Hindi):** add a `SARVAM_API_KEY` repo
+  secret and run the same workflow. One Sarvam key covers speech-to-text
+  (`saaras:v4`), text-to-speech (`bulbul:v3`, voice `SARVAM_TTS_SPEAKER`,
+  default `shubh`) and the interviewer model (`sarvam-105b-conversations`).
+  The deploy then starts the `relay-sarvam` container on `/ws/voice` and the
+  browser uses it first, with the OpenAI relay (if configured) as fallback.
 - **Local changes on the server are discarded** on each deploy, except
   ignored files such as `deploy/oracle/.env`. Change code through GitHub,
   not on the server.

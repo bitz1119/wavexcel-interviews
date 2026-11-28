@@ -19,8 +19,12 @@ services:
         NEXT_PUBLIC_SUPABASE_URL: https://${SUPABASE_DOMAIN:?set SUPABASE_DOMAIN in .env}
         NEXT_PUBLIC_SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY:?set SUPABASE_ANON_KEY in .env}
         NEXT_PUBLIC_APP_URL: https://${APP_DOMAIN:?set APP_DOMAIN in .env}
-        NEXT_PUBLIC_VOICE_RELAY_PRIMARY: openai
+        # deploy.sh sets VOICE_RELAY_PRIMARY=voice and VOICE_RELAY_INDIC=true
+        # when SARVAM_API_KEY is configured (Sarvam relay first, OpenAI fallback).
+        NEXT_PUBLIC_VOICE_RELAY_PRIMARY: ${VOICE_RELAY_PRIMARY:-openai}
+        NEXT_PUBLIC_VOICE_RELAY_INDIC: ${VOICE_RELAY_INDIC:-}
         NEXT_PUBLIC_OPENAI_VOICE_RELAY_URL: wss://${APP_DOMAIN}/ws/openai-voice
+        NEXT_PUBLIC_VOICE_RELAY_URL: wss://${APP_DOMAIN}/ws/voice
     restart: unless-stopped
     env_file: .env
     environment:
@@ -30,8 +34,10 @@ services:
       NEXT_PUBLIC_SUPABASE_URL: https://${SUPABASE_DOMAIN}
       NEXT_PUBLIC_SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY}
       NEXT_PUBLIC_APP_URL: https://${APP_DOMAIN}
-      NEXT_PUBLIC_VOICE_RELAY_PRIMARY: openai
+      NEXT_PUBLIC_VOICE_RELAY_PRIMARY: ${VOICE_RELAY_PRIMARY:-openai}
+      NEXT_PUBLIC_VOICE_RELAY_INDIC: ${VOICE_RELAY_INDIC:-}
       NEXT_PUBLIC_OPENAI_VOICE_RELAY_URL: wss://${APP_DOMAIN}/ws/openai-voice
+      NEXT_PUBLIC_VOICE_RELAY_URL: wss://${APP_DOMAIN}/ws/voice
       NODE_ENV: production
     ports:
       - "127.0.0.1:3000:3000"
@@ -59,6 +65,39 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-info}
     ports:
       - "127.0.0.1:8767:8767"
+
+  # Sarvam relay: speech-to-text, then the interviewer model, then
+  # text-to-speech, with Indian English and Hindi voices. Started by deploy.sh
+  # when SARVAM_API_KEY is set.
+  relay-sarvam:
+    profiles: ["sarvam"]
+    build:
+      context: ../..
+      dockerfile: Dockerfile.relay
+    restart: unless-stopped
+    # Only what the relay needs; no database keys.
+    environment:
+      NODE_ENV: production
+      RELAY_SCRIPT: server/voice-relay.ts
+      PORT: "8766"
+      NEXT_PUBLIC_APP_URL: https://${APP_DOMAIN}
+      SESSION_TOKEN_SECRET: ${SESSION_TOKEN_SECRET:?set SESSION_TOKEN_SECRET in .env}
+      SARVAM_API_KEY: ${SARVAM_API_KEY:-}
+      VOICE_ASR_PROVIDER: sarvam
+      VOICE_TTS_PROVIDER: sarvam
+      SARVAM_ASR_MODEL: ${SARVAM_ASR_MODEL:-saaras:v4}
+      SARVAM_ASR_MODE: ${SARVAM_ASR_MODE:-}
+      SARVAM_TTS_MODEL: ${SARVAM_TTS_MODEL:-bulbul:v3}
+      SARVAM_TTS_SPEAKER: ${SARVAM_TTS_SPEAKER:-shubh}
+      SARVAM_TTS_PACE: ${SARVAM_TTS_PACE:-}
+      # Interviewer model: Sarvam by default; set RELAY_LLM_PROVIDER=gemini
+      # (with GEMINI_API_KEY) to use Gemini instead.
+      RELAY_LLM_PROVIDER: ${RELAY_LLM_PROVIDER:-sarvam}
+      RELAY_LLM_MODEL: ${RELAY_LLM_MODEL:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+    ports:
+      - "127.0.0.1:8766:8766"
 
   caddy:
     image: caddy:2.10
