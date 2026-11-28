@@ -19,6 +19,7 @@ import {
 import { createClient } from "@/lib/supabase/client";
 import { cn } from "@/lib/utils";
 import {
+  Menu,
     ArrowUpRight,
     BookMarked,
     BrainCircuit,
@@ -46,7 +47,7 @@ import {
 import { useTheme } from "next-themes";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState, useTransition } from "react";
+import { useCallback, useEffect, useState, useTransition } from "react";
 import { Header } from "./header";
 import { SupportDrawer } from "./support-drawer";
 
@@ -480,30 +481,92 @@ export function SidebarToggle({
   );
 }
 
+/** Phone-only button that opens the navigation drawer. */
+function MobileMenuButton({ onOpen }: { onOpen: () => void }) {
+  const { t } = useAppLocale();
+  return (
+    <Button
+      variant="ghost"
+      size="icon"
+      onClick={onOpen}
+      className="h-8 w-8 p-0 text-muted-foreground hover:text-foreground md:hidden"
+      aria-label={t("sidebar.expand")}
+      data-testid="mobile-nav-open"
+    >
+      <Menu className="h-5 w-5" />
+    </Button>
+  );
+}
+
 export function DashboardShell({ children }: { children: React.ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
+  const pathname = usePathname();
+  // The phone drawer is open only for the page it was opened on, so any
+  // navigation closes it without an effect.
+  const [drawerPath, setDrawerPath] = useState<string | null>(null);
+  const drawerOpen = drawerPath === pathname;
+  const closeDrawer = useCallback(() => setDrawerPath(null), []);
+
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") closeDrawer();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [drawerOpen, closeDrawer]);
 
   return (
     <TourProvider>
       <div className="dashboard-shell flex h-screen overflow-hidden">
-        <Sidebar
-          collapsed={collapsed}
-          onToggle={() => setCollapsed(!collapsed)}
+        {/* Desktop / tablet: fixed sidebar that can collapse to icons. */}
+        <div className="hidden md:flex">
+          <Sidebar
+            collapsed={collapsed}
+            onToggle={() => setCollapsed(!collapsed)}
           />
-          <div className="flex flex-1 flex-col overflow-hidden">
-            <Header
-              sidebarToggle={
-                <SidebarToggle
-                  collapsed={collapsed}
-                  onToggle={() => setCollapsed(!collapsed)}
-                />
-              }
-            />
-            <main className="flex-1 overflow-y-auto p-6 code-scrollbar">
-              {children}
-            </main>
-          </div>
         </div>
+
+        {/* Phone: slide-over drawer. */}
+        {drawerOpen && (
+          <div className="md:hidden">
+            <div
+              className="fixed inset-0 z-40 bg-black/60 backdrop-blur-sm"
+              onClick={closeDrawer}
+              aria-hidden
+              data-testid="mobile-nav-backdrop"
+            />
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Navigation"
+              className="fixed inset-y-0 left-0 z-50 flex shadow-2xl"
+              data-testid="mobile-nav"
+            >
+              <Sidebar collapsed={false} onToggle={closeDrawer} />
+            </div>
+          </div>
+        )}
+
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+          <Header
+            sidebarToggle={
+              <>
+                <MobileMenuButton onOpen={() => setDrawerPath(pathname)} />
+                <div className="hidden md:block">
+                  <SidebarToggle
+                    collapsed={collapsed}
+                    onToggle={() => setCollapsed(!collapsed)}
+                  />
+                </div>
+              </>
+            }
+          />
+          <main className="flex-1 overflow-y-auto p-4 code-scrollbar md:p-6">
+            {children}
+          </main>
+        </div>
+      </div>
       <TourOverlay />
       <TourWelcome />
       <TourCelebration />

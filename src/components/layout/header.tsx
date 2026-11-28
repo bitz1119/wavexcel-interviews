@@ -250,7 +250,7 @@ export function Header({ sidebarToggle }: { sidebarToggle?: React.ReactNode }) {
 
   return (
     <header className="flex h-14 items-center border-b bg-background px-4 dark:border-foreground/10 dark:bg-transparent dark:backdrop-blur-xl">
-      <div className="flex items-center gap-1">
+      <div className="flex min-w-0 items-center gap-1 overflow-hidden">
         {sidebarToggle}
 
         {!isOrgLevelPage ? (
@@ -263,7 +263,7 @@ export function Header({ sidebarToggle }: { sidebarToggle?: React.ReactNode }) {
         ) : null}
 
         {breadcrumbs.length > 0 && (
-          <nav className="flex items-center text-sm">
+          <nav className="hidden min-w-0 items-center text-sm md:flex">
             {breadcrumbs.map((crumb, i) => (
               <React.Fragment key={i}>
                 {(i > 0 ||
