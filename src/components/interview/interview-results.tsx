@@ -53,6 +53,7 @@ import {
   Users,
   Volume2,
   X,
+  FlaskConical,
 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -1089,6 +1090,46 @@ function SessionDetail({
                 </Card>
               );
             })()}
+
+            {/* Auto-graded coding tests */}
+            {(summary.data?.codeTestResults?.length ?? 0) > 0 && (
+              <Card data-testid="code-test-results">
+                <CardHeader>
+                  <CardTitle className="flex items-center gap-2">
+                    <FlaskConical className="h-4 w-4 text-primary" />
+                    Coding Tests
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  {summary.data!.codeTestResults.map((r) => {
+                    const pct = Math.round((r.passed / r.total) * 100);
+                    return (
+                      <div key={r.questionNumber} className="space-y-1.5">
+                        <div className="flex items-baseline gap-2 text-sm">
+                          <span className="font-medium">Q{r.questionNumber}</span>
+                          <span className="min-w-0 flex-1 truncate text-muted-foreground">{r.questionText}</span>
+                          <span
+                            className={cn(
+                              "shrink-0 font-semibold",
+                              r.passed === r.total ? "text-emerald-600 dark:text-emerald-400" : pct >= 50 ? "text-amber-600 dark:text-amber-400" : "text-red-600 dark:text-red-400",
+                            )}
+                          >
+                            {r.status === "compile_error" ? "Did not compile" : `${r.passed}/${r.total} tests`}
+                          </span>
+                        </div>
+                        <Progress value={pct} className="h-1.5" />
+                        <p className="text-xs text-muted-foreground">
+                          {r.language} · {r.attempts} submission{r.attempts === 1 ? "" : "s"}
+                          {r.cases.some((c) => c.hidden) &&
+                            ` · hidden tests ${r.cases.filter((c) => c.hidden && c.passed).length}/${r.cases.filter((c) => c.hidden).length}`}
+                          {r.cases.some((c) => c.status === "time_limit") && " · some tests timed out"}
+                        </p>
+                      </div>
+                    );
+                  })}
+                </CardContent>
+              </Card>
+            )}
 
             {/* Anti-cheating integrity log */}
             {(antiCheatingLog.length > 0 || readAloudFlagged) && (

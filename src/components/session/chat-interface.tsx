@@ -1,6 +1,7 @@
 "use client";
 
 import { CodeBlock } from "@/components/code-editor/code-block";
+import { CodeRunPanel } from "@/components/code-editor/code-run-panel";
 import {
     CodeEditorCanvas,
     type CodeEditorCanvasRef,
@@ -120,6 +121,16 @@ export function ChatInterface({
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const whiteboardRef = useRef<WhiteboardCanvasRef>(null);
   const codeEditorRef = useRef<CodeEditorCanvasRef>(null);
+  const readEditorSource = useCallback(() => {
+    const snap = codeEditorRef.current?.getSnapshotData();
+    if (!snap) return null;
+    try {
+      const parsed = JSON.parse(snap) as { code?: string; language?: string };
+      return { code: parsed.code ?? "", language: parsed.language ?? "javascript" };
+    } catch {
+      return null;
+    }
+  }, []);
   const aiAbortRef = useRef<AbortController | null>(null);
 
   // ── Countdown timer (starts after first user message) ───────────
@@ -1441,7 +1452,7 @@ export function ChatInterface({
             {!rightPanelIsWhiteboard ? (
               <>
                 {renderCodeSnippetTabs()}
-                <div className="flex-1">
+                <div className="min-h-0 flex-1">
                   <CodeEditorCanvas
                     ref={codeEditorRef}
                     fillParent
@@ -1451,6 +1462,15 @@ export function ChatInterface({
                     onDirty={handleCodeDirty}
                   />
                 </div>
+                {!preview && isCodingQuestion && currentQ?.id && (
+                  <CodeRunPanel
+                    key={currentQ.id}
+                    sessionId={sessionId}
+                    questionId={currentQ.id}
+                    dark={isDark}
+                    getSource={readEditorSource}
+                  />
+                )}
               </>
             ) : (
               <div className="flex flex-1 flex-col">

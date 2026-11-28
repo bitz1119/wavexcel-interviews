@@ -7,6 +7,7 @@ import { buildSubjectInterview, getSubject } from "@/lib/subject-catalog";
 import { getSessionOverallScore } from "@/lib/session-score";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
+import { interviewForParticipant } from "@/lib/code-runner/test-cases";
 import {
   assertMinRole,
   filterAccessibleProjectIds,
@@ -215,6 +216,8 @@ async function insertInterviewFromTemplate(
       probeOnShort: q.probeOnShort ?? true,
       options: q.options ?? null,
       description: q.description ?? null,
+      starterCode: q.starterCode ?? null,
+      testCases: q.testCases ?? null,
     }));
 
     await ctx.supabase.from("questions").insert(questionRows);
@@ -401,7 +404,8 @@ export const interviewRouter = router({
         });
       }
 
-      return interview;
+      // Public page: hidden test cases must never reach the browser.
+      return interviewForParticipant(interview);
     }),
 
   create: protectedProcedure
@@ -789,6 +793,7 @@ export const interviewRouter = router({
         type: string;
         options: unknown;
         starterCode: unknown;
+        testCases?: unknown;
         validationRules: unknown;
         followUpPrompts: unknown;
         probeOnShort: boolean;
@@ -848,6 +853,7 @@ export const interviewRouter = router({
             type: q.type,
             options: q.options,
             starterCode: q.starterCode,
+            testCases: q.testCases ?? null,
             validationRules: q.validationRules,
             followUpPrompts: q.followUpPrompts,
             probeOnShort: q.probeOnShort,

@@ -192,6 +192,7 @@ export default function SlugSessionPage() {
       followUpDepth: interview.data.followUpDepth,
       startQuestionIndex: resume.hasQuestion ? resume.questionIndex : undefined,
       questions: interview.data.questions.map((q: any) => ({
+        id: q.id as string,
         text: q.text,
         type: q.type,
         description: q.description,

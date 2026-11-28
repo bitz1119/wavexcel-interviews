@@ -1,5 +1,6 @@
 "use client";
 
+import type { TestCase } from "@/lib/code-runner/test-cases";
 import { QuestionCard, type QuestionCardData } from "@/components/interview/question-card";
 import {
   AlertDialog,
@@ -54,6 +55,7 @@ interface Question {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   options?: any;
   starterCode?: { language: string; code: string } | null;
+  testCases?: TestCase[] | null;
   order: number;
 }
 
@@ -251,6 +253,7 @@ export function QuestionBuilder({
                       isRequired: updated.isRequired,
                       options: updated.options,
                       starterCode: updated.starterCode as { language: string; code: string } | null | undefined,
+                      testCases: updated.type === "CODING" ? (updated.testCases ?? null) : null,
                     });
                   }}
                   onCancel={() => setEditingId(null)}
@@ -292,6 +295,7 @@ export function QuestionBuilder({
                   isRequired: data.isRequired,
                   options: data.options,
                   starterCode: data.starterCode as { language: string; code: string } | null | undefined,
+                  testCases: data.type === "CODING" ? (data.testCases ?? null) : null,
                 });
               }}
               onCancel={() => setAddingNew(false)}
@@ -639,6 +643,7 @@ function ImportQuestionsDialog({
           type: q.type as "OPEN_ENDED" | "SINGLE_CHOICE" | "MULTIPLE_CHOICE" | "CODING" | "WHITEBOARD" | "RESEARCH",
           options: q.options ?? undefined,
           starterCode: q.starterCode as { language: string; code: string } | null | undefined,
+          testCases: q.type === "CODING" ? (q.testCases ?? null) : null,
         })
       )
     );

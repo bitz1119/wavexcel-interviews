@@ -78,14 +78,87 @@ const single = (text: string, level: SubjectLevel, options: string[]): SubjectQu
   options: options.map((o) => ({ label: o, value: o })),
 });
 
-const coding = (text: string, level: SubjectLevel, description?: string): SubjectQuestion => ({
+const coding = (
+  text: string,
+  level: SubjectLevel,
+  description?: string,
+  graded?: Pick<SubjectQuestion, "starterCode" | "testCases">,
+): SubjectQuestion => ({
   text,
   level,
   type: "CODING",
   probeOnShort: true,
   isRequired: true,
   ...(description ? { description } : {}),
+  ...(graded ?? {}),
 });
+
+/** Python starter code for stdin/stdout auto-graded questions. */
+const py = (code: string) => ({ language: "python", code: code.trim() + "\n" });
+const tc = (input: string, expectedOutput: string, hidden = false) => ({ input, expectedOutput, hidden });
+
+const REVERSE_LIST = py(`
+import sys
+
+
+class Node:
+    def __init__(self, val, next=None):
+        self.val = val
+        self.next = next
+
+
+def reverse_list(head):
+    # TODO: reverse the list and return the new head
+    return head
+
+
+def main():
+    values = sys.stdin.read().split()
+    head = None
+    for v in reversed(values):
+        head = Node(int(v), head)
+    head = reverse_list(head)
+    out = []
+    while head:
+        out.append(str(head.val))
+        head = head.next
+    print(" ".join(out))
+
+
+main()
+`);
+
+const TWO_SUM = py(`
+import sys
+
+
+def two_sum(nums, target):
+    # TODO: return the two indices whose values add up to target
+    return [-1, -1]
+
+
+def main():
+    lines = sys.stdin.read().split("\\n")
+    nums = list(map(int, lines[0].split()))
+    target = int(lines[1])
+    i, j = sorted(two_sum(nums, target))
+    print(i, j)
+
+
+main()
+`);
+
+const LONGEST_RUN = py(`
+import sys
+
+
+def longest_consecutive(nums):
+    # TODO: return the length of the longest consecutive sequence
+    return 0
+
+
+print(longest_consecutive(list(map(int, sys.stdin.read().split()))))
+`);
 
 const board = (text: string, level: SubjectLevel): SubjectQuestion => ({
   text,
@@ -119,10 +192,48 @@ export const SUBJECTS: Subject[] = [
     questions: [
       open("What is the difference between an array and a linked list? When would you prefer one over the other?", 1),
       single("What is the worst-case time complexity of searching in a balanced binary search tree?", 1, ["O(1)", "O(log n)", "O(n)", "O(n log n)"]),
-      coding("Write a function to reverse a singly linked list.", 1, "Explain both iterative and recursive approaches if you can."),
-      coding("Given an array of integers and a target, return the indices of two numbers that add up to the target.", 2, "An O(n) solution using a hash map is expected."),
+      coding(
+        "Write a function to reverse a singly linked list. Input: one line of space-separated integers (the list, head first). Output: the reversed list as space-separated integers.",
+        1,
+        "Explain both iterative and recursive approaches if you can.",
+        {
+          starterCode: REVERSE_LIST,
+          testCases: [tc("1 2 3 4 5", "5 4 3 2 1"), tc("10 20", "20 10"), tc("7", "7", true), tc("", "", true), tc("3 3 1 3", "3 1 3 3", true)],
+        },
+      ),
+      coding(
+        "Given an array of integers and a target, return the indices of two numbers that add up to the target. Input: line 1 has the space-separated integers, line 2 the target. Output: the two 0-based indices, smaller first, separated by a space. Exactly one answer exists.",
+        2,
+        "An O(n) solution using a hash map is expected.",
+        {
+          starterCode: TWO_SUM,
+          testCases: [
+            tc("2 7 11 15\n9", "0 1"),
+            tc("3 2 4\n6", "1 2"),
+            tc("3 3\n6", "0 1", true),
+            tc("-1 -2 -3 -4 -5\n-8", "2 4", true),
+            tc("0 4 3 0\n0", "0 3", true),
+            tc("1 5 9 14 20\n29", "2 4", true),
+          ],
+        },
+      ),
       open("Explain how quicksort works. What is its worst case, and how do you avoid it in practice?", 2),
-      coding("Given an array of integers, return the length of the longest consecutive sequence. Example: [100, 4, 200, 1, 3, 2] → 4.", 3, "Aim for O(n) time."),
+      coding(
+        "Given an array of integers, return the length of the longest consecutive sequence. Example: [100, 4, 200, 1, 3, 2] → 4. Input: one line of space-separated integers (may be empty). Output: the length.",
+        3,
+        "Aim for O(n) time.",
+        {
+          starterCode: LONGEST_RUN,
+          testCases: [
+            tc("100 4 200 1 3 2", "4"),
+            tc("0 3 7 2 5 8 4 6 0 1", "9"),
+            tc("", "0", true),
+            tc("1 2 0 1", "3", true),
+            tc("9 1 -3 2 4 8 3 -1 6 -2 -4 7", "4", true),
+            tc("5", "1", true),
+          ],
+        },
+      ),
       open("How would you detect a cycle in a directed graph? Compare the DFS and Kahn's-algorithm approaches.", 3),
     ],
   },
@@ -671,6 +782,8 @@ export function buildSubjectInterview(opts: SubjectInterviewOptions): InterviewT
         isRequired: q.isRequired,
         description: q.description ?? `Subject: ${subject.name}`,
         order: questions.length,
+        ...(q.starterCode ? { starterCode: q.starterCode } : {}),
+        ...(q.testCases ? { testCases: q.testCases } : {}),
       });
     }
   }

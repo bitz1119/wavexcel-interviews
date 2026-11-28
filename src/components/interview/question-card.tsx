@@ -1,5 +1,7 @@
 "use client";
 
+import { TestCasesEditor } from "@/components/interview/test-cases-editor";
+import type { TestCase } from "@/lib/code-runner/test-cases";
 import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -124,6 +126,7 @@ export interface QuestionCardData {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   options?: { options: string[]; allowMultiple?: boolean } | any;
   starterCode?: { language: string; code: string } | null;
+  testCases?: TestCase[] | null;
 }
 
 interface QuestionCardProps {
@@ -394,6 +397,14 @@ export function QuestionCard({
                     />
                   </div>
                 </div>
+              )}
+
+              {local.type === "CODING" && (
+                <TestCasesEditor
+                  value={local.testCases ?? []}
+                  onChange={(testCases) => update({ testCases })}
+                  language={local.starterCode?.language ?? "java"}
+                />
               )}
 
               {/* Required toggle */}

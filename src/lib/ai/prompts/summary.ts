@@ -20,7 +20,9 @@ export function buildSummaryPrompt(
   questions?: { text: string; order: number; type?: string }[] | null,
   language?: string | null,
   whiteboardDrawings?: WhiteboardDrawingInput[] | null,
-  codeSnippets?: CodeSnippetInput[] | null
+  codeSnippets?: CodeSnippetInput[] | null,
+  /** Auto-graded test results per CODING question, e.g. 'Q2 "Reverse a list": 7/10 tests passed in python (2 submissions)'. */
+  codeTestResults?: string[] | null
 ): LLMMessage[] {
   const transcript = messages
     .map((m) => `${m.role === "user" ? "Participant" : "Interviewer"}: ${m.content}`)
@@ -47,6 +49,12 @@ export function buildSummaryPrompt(
   const codeSection = hasCode
     ? `\n\nCode Snippets (written by the participant during the interview):\n${codeSnippets.map((s, i) => `--- Snippet ${i + 1}: "${s.label}" (${s.language}) ---\n${s.code}\n--- End of Snippet ${i + 1} ---`).join("\n\n")}`
     : "";
+
+  // ── Auto-graded test results ──────────────────────────────────
+  const codeTestsSection =
+    codeTestResults && codeTestResults.length > 0
+      ? `\n\nAutomated Test Results (the participant's code was run against the question's test cases, including hidden ones):\n${codeTestResults.map((l) => `- ${l}`).join("\n")}\nUse these results as objective evidence of correctness when scoring CODING questions: a solution that fails tests cannot be rated as fully correct however well it was explained, and many submissions suggest trial-and-error. Questions without a result here were not submitted for testing.`
+      : "";
 
   // ── Assessment criteria section ────────────────────────────────
   const criteriaSection =
@@ -130,7 +138,7 @@ export function buildSummaryPrompt(
 
   const systemPrompt = `You are an expert interview analyst. Evaluate and summarize the following interview transcript. Focus on the participant's responses — their depth, relevance, and quality.
 
-Interview: "${interviewTitle}"${objectiveSection}${criteriaSection}${questionsSection}${whiteboardSection}${codeSection}
+Interview: "${interviewTitle}"${objectiveSection}${criteriaSection}${questionsSection}${whiteboardSection}${codeSection}${codeTestsSection}
 
 Transcript:
 ${transcript}

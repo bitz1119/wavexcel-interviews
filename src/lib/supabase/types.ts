@@ -219,6 +219,7 @@ export type Database = {
           type: Database["public"]["Enums"]["QuestionType"];
           options: Json | null;
           starterCode: Json | null;
+          testCases: Json | null;
           validationRules: Json | null;
           followUpPrompts: Json | null;
           probeOnShort: boolean;
@@ -241,6 +242,7 @@ export type Database = {
           type: Database["public"]["Enums"]["QuestionType"];
           options?: Json | null;
           starterCode?: Json | null;
+          testCases?: Json | null;
           validationRules?: Json | null;
           followUpPrompts?: Json | null;
           probeOnShort?: boolean;
@@ -263,6 +265,7 @@ export type Database = {
           type?: Database["public"]["Enums"]["QuestionType"];
           options?: Json | null;
           starterCode?: Json | null;
+          testCases?: Json | null;
           validationRules?: Json | null;
           followUpPrompts?: Json | null;
           probeOnShort?: boolean;
@@ -301,6 +304,7 @@ export type Database = {
           audioRecordingUrl: string | null;
           audioDuration: number | null;
           screenshots: Json | null;
+          codeResults: Json;
           createdAt: string;
           updatedAt: string;
         };
@@ -326,6 +330,7 @@ export type Database = {
           audioRecordingUrl?: string | null;
           audioDuration?: number | null;
           screenshots?: Json | null;
+          codeResults?: Json;
           createdAt?: string;
           updatedAt?: string;
         };
@@ -351,6 +356,7 @@ export type Database = {
           audioRecordingUrl?: string | null;
           audioDuration?: number | null;
           screenshots?: Json | null;
+          codeResults?: Json;
           createdAt?: string;
           updatedAt?: string;
         };

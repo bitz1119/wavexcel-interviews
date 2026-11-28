@@ -1,5 +1,6 @@
 "use client";
 
+import { CodeRunPanel } from "@/components/code-editor/code-run-panel";
 import { CodeBlock } from "@/components/code-editor/code-block";
 import {
     CodeEditorCanvas,
@@ -452,6 +453,16 @@ export function VoiceInterface({
   const voiceSplitContainerRef = useRef<HTMLDivElement>(null);
   const whiteboardRef = useRef<WhiteboardCanvasRef>(null);
   const codeEditorRef = useRef<CodeEditorCanvasRef>(null);
+  const readEditorSource = useCallback(() => {
+    const snap = codeEditorRef.current?.getSnapshotData();
+    if (!snap) return null;
+    try {
+      const parsed = JSON.parse(snap) as { code?: string; language?: string };
+      return { code: parsed.code ?? "", language: parsed.language ?? "javascript" };
+    } catch {
+      return null;
+    }
+  }, []);
   const liveCodeSnapshotRef = useRef<string | null>(null);
   const lastFinalTranscriptRef = useRef("");
   const handleEndInterviewRef = useRef<
@@ -1995,16 +2006,27 @@ export function VoiceInterface({
                     />
                     {/* Code editor */}
                     <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-                      <CodeEditorCanvas
-                        key={`code-${voice.currentQuestionIndex}`}
-                        ref={codeEditorRef}
-                        fillParent
-                        dark={isDark}
-                        initialData={codeEditorInitialData}
-                        onAutoSave={handleCodeAutoSave}
-                        autoSaveInterval={5000}
-                        onDirty={handleCodeDirty}
-                      />
+                      <div className="min-h-0 flex-1">
+                        <CodeEditorCanvas
+                          key={`code-${voice.currentQuestionIndex}`}
+                          ref={codeEditorRef}
+                          fillParent
+                          dark={isDark}
+                          initialData={codeEditorInitialData}
+                          onAutoSave={handleCodeAutoSave}
+                          autoSaveInterval={5000}
+                          onDirty={handleCodeDirty}
+                        />
+                      </div>
+                      {!preview && currentQVoice?.id && (
+                        <CodeRunPanel
+                          key={currentQVoice.id}
+                          sessionId={sessionId}
+                          questionId={currentQVoice.id}
+                          dark={isDark}
+                          getSource={readEditorSource}
+                        />
+                      )}
                     </div>
                   </div>
                 ) : (

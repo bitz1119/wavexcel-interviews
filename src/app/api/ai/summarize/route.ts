@@ -1,3 +1,4 @@
+import { loadCodeResultsForReport } from "@/server/code-results";
 import { svgDataUrlToPng } from "@/lib/ai/convert-svg";
 import { extractJson } from "@/lib/ai/extract-json";
 import { createLogger } from "@/lib/logger";
@@ -87,6 +88,7 @@ export async function POST(req: Request) {
     const drawingsInput =
       whiteboardDrawings.length > 0 ? whiteboardDrawings : null;
     const codeInput = codeSnippetsInput.length > 0 ? codeSnippetsInput : null;
+    const codeTests = await loadCodeResultsForReport(sessionId);
 
     const messages = buildSummaryPrompt(
       interview.title,
@@ -97,6 +99,7 @@ export async function POST(req: Request) {
       interview.language,
       drawingsInput,
       codeInput,
+      codeTests,
     );
 
     let response;
@@ -128,6 +131,7 @@ export async function POST(req: Request) {
           interview.language,
           textOnlyDrawings,
           codeInput,
+          codeTests,
         );
         response = await provider.generateResponse({
           messages: fallbackMessages,
