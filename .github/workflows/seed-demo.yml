@@ -1,8 +1,9 @@
 name: Seed demo accounts
 
 # Manual only: Actions → "Seed demo accounts" → Run workflow.
-# SSHes into the server (DEPLOY_* secrets), pulls main and runs `npm run seed:demo`
-# against the server's own Supabase, as in docs/DEPLOY_ORACLE.md.
+# SSHes into the server (DEPLOY_* secrets, same as deploy.yml) and runs
+# `npm run seed:demo` from the deployed checkout against the server's own
+# Supabase, as in docs/DEPLOY_ORACLE.md. It does not change the code there.
 # Re-running resets the demo data. Use on a test/demo install only.
 #
 # This repo is public, so the log never shows passwords. Set DEMO_PASSWORD and
@@ -15,9 +16,6 @@ on:
       confirm:
         description: 'Type SEED to reset the demo data on the server'
         required: true
-      repo_dir:
-        description: 'Repo checkout on the server'
-        default: '~/wavexcel-interviews'
 
 permissions:
   contents: read
@@ -31,6 +29,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     if: inputs.confirm == 'SEED'
+    environment: production
     steps:
       - name: Set up SSH
         env:
@@ -47,13 +46,13 @@ jobs:
           USER_NAME: ${{ secrets.DEPLOY_USER }}
           DEMO_PASSWORD: ${{ secrets.DEMO_PASSWORD }}
           DEMO_STUDENT_PASSWORD: ${{ secrets.DEMO_STUDENT_PASSWORD }}
-          REPO_DIR: ${{ inputs.repo_dir }}
+          REPO_DIR: ${{ vars.DEPLOY_PATH || '~/wavexcel-interviews' }}
         run: |
           cat > remote.sh <<'EOF'
           set -euo pipefail
           umask 077
           cd "${REPO_DIR/#\~/$HOME}"
-          git pull --ff-only origin main
+          echo "Seeding from $(git rev-parse --short HEAD) ($(git log -1 --format=%s))"
           SB_ENV="$HOME/supabase-docker/.env"
           [ -r "$SB_ENV" ] || { echo "::error::$SB_ENV not found"; exit 1; }
           KEY=$(grep -E '^SERVICE_ROLE_KEY=' "$SB_ENV" | head -1 | cut -d= -f2- | tr -d "\"'")
@@ -65,7 +64,9 @@ jobs:
           printf '%s\n' "SUPABASE_URL=http://127.0.0.1:8000" "SUPABASE_SERVICE_ROLE_KEY=$KEY" \
             "DEMO_PASSWORD=$DEMO_PASSWORD" "DEMO_STUDENT_PASSWORD=$DEMO_STUDENT_PASSWORD" \
             "PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1" > "$ENVF"
-          docker run --rm --network host --env-file "$ENVF" -v "$PWD":/app -w /app node:22-slim \
+          # node_modules lives in a named volume so the checkout stays clean and user-owned.
+          docker run --rm --network host --env-file "$ENVF" -v "$PWD":/app \
+            -v wavexcel-seed-node-modules:/app/node_modules -w /app node:22-slim \
             sh -c "npm ci --no-audit --no-fund --loglevel=error && npm run -s seed:demo" 2>&1 \
             | grep -viE 'password'
           if [ "$GENERATED" = 1 ]; then
