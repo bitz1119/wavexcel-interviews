@@ -2,6 +2,10 @@ import OpenAI from "openai";
 import { getAuthUser } from "@/lib/auth";
 import { publicRateLimit } from "@/lib/public-rate-limit";
 import { createLogger } from "@/lib/logger";
+
+/** AI and network calls can be slow; lets hosts such as Vercel allow up to 5 minutes. */
+export const maxDuration = 300;
+
 const log = createLogger("api/ai/parse-resume");
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const pdfParse = require("pdf-parse") as (

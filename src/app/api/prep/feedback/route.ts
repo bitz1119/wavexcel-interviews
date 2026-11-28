@@ -34,6 +34,9 @@ import {
 import { voiceMetricsToFeedback } from "@/lib/prep/voice-delivery";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 
+/** AI and network calls can be slow; lets hosts such as Vercel allow up to 5 minutes. */
+export const maxDuration = 300;
+
 type RawVoiceDelivery = {
   confidence?: number;
   clarity?: number;

@@ -8,6 +8,9 @@ import { getAuthUser } from "@/lib/auth";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 import { NextResponse } from "next/server";
 
+/** AI and network calls can be slow; lets hosts such as Vercel allow up to 5 minutes. */
+export const maxDuration = 300;
+
 const log = createLogger("api/ai/summarize");
 
 export async function POST(req: Request) {

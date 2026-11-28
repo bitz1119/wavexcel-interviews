@@ -1,8 +1,8 @@
-# Voice relay image (WebSocket server). Runs next to the web app on a single
-# server (deploy/oracle/docker-compose.yml) or on any Docker host.
-# See docs/DEPLOY_ORACLE.md.
+# Voice relay image (WebSocket server). The Next.js web app runs on Vercel;
+# Vercel cannot host long-lived WebSockets, so the relay runs here instead
+# (Railway, Render, Fly.io or any Docker host). See docs/DEPLOY_VERCEL.md.
 #
-# Default: Azure OpenAI Realtime relay.
+# Default: Azure OpenAI Realtime relay (needed for Hindi voice).
 # For the Doubao relay set RELAY_SCRIPT=server/voice-relay.ts.
 #
 #   docker build -f Dockerfile.relay -t wavexcel-voice-relay .

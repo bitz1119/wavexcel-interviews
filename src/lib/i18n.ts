@@ -1,6 +1,6 @@
 // ── Core types & helpers ────────────────────────────────────────────
 
-type LangKey = "en" | "zh";
+export type LangKey = "en" | "zh" | "hi";
 
 const DEFAULT_LANG: LangKey = "en";
 
@@ -12,26 +12,43 @@ export function bt(isZh: boolean, text: BiText): string {
 
 export function getLanguageKey(language?: string): LangKey {
   if (!language) return DEFAULT_LANG;
-  const key = language.toLowerCase().slice(0, 2);
-  if (key === "zh") return "zh";
+  const normalized = language.trim().toLowerCase();
+  const key = normalized.slice(0, 2);
+  if (key === "zh" || normalized.includes("chinese") || normalized.includes("中文")) return "zh";
+  if (key === "hi" || normalized.includes("hindi") || normalized.includes("हिन्दी") || normalized.includes("हिंदी")) return "hi";
   return DEFAULT_LANG;
 }
+
+export function isHindiLanguage(language?: string | null): boolean {
+  return getLanguageKey(language ?? undefined) === "hi";
+}
+
+/**
+ * Instruction appended to LLM prompts for Hindi interviews. Students in Indian
+ * colleges mix English technical terms into Hindi, so the model is told to
+ * keep those terms in English rather than force awkward translations.
+ */
+export const HINDI_RESPONSE_RULE =
+  "Conduct this conversation in Hindi, written in Devanagari script. Keep standard English technical terms (for example: database, algorithm, normalization, API, balance sheet) in English as Indian students and interviewers naturally do. If the participant answers in English or Hinglish, understand it and keep replying in Hindi. Never switch to Chinese or any other language.";
 
 // ── Onboarding (client-side) ────────────────────────────────────────
 
 export const MIC_TEST_MESSAGES: Record<LangKey, string> = {
   en: "Hello! If you can hear my voice clearly, please say yes or confirm.",
   zh: "你好！如果你能清楚地听到我的声音，请说「是」或「确认」。",
+  hi: "नमस्ते! अगर आपको मेरी आवाज़ साफ़ सुनाई दे रही है, तो कृपया हाँ बोलें।",
 };
 
 export const POSITIVE_WORDS: Record<LangKey, string[]> = {
   en: ["yes", "yeah", "yep", "confirm", "hear", "ok", "okay", "sure", "can", "clear", "good", "fine", "right"],
   zh: ["是", "好", "确认", "听到", "可以", "没问题", "对", "嗯", "行", "能听到", "听得到", "好的"],
+  hi: ["हाँ", "हां", "हा", "जी", "जी हाँ", "ठीक", "ठीक है", "सुनाई", "सुन", "बिल्कुल", "साफ़", "साफ", "अच्छा", "haan", "ha", "ji", "theek"],
 };
 
 export const SPEECH_SYNTHESIS_LOCALE: Record<LangKey, string> = {
   en: "en-US",
   zh: "zh-CN",
+  hi: "hi-IN",
 };
 
 export function getMicTestMessage(language?: string): string {
@@ -95,4 +112,5 @@ export const INTERVIEW_MESSAGES = {
 export const LANGUAGE_DISPLAY_NAME: Record<LangKey, string> = {
   zh: "简体中文 (Simplified Chinese)",
   en: "English",
+  hi: "Hindi (हिन्दी, Devanagari script; keep standard English technical terms in English)",
 };

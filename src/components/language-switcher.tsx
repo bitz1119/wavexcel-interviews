@@ -1,6 +1,10 @@
 "use client";
 
-import { useAppLocale } from "@/components/app-locale-provider";
+import {
+  APP_LOCALE_LABELS,
+  APP_LOCALES,
+  useAppLocale,
+} from "@/components/app-locale-provider";
 import { cn } from "@/lib/utils";
 
 export function LanguageSwitcher({ compact = false }: { compact?: boolean }) {
@@ -8,15 +12,18 @@ export function LanguageSwitcher({ compact = false }: { compact?: boolean }) {
 
   return (
     <div
+      role="group"
+      aria-label={t("common.language")}
       className={cn(
         "inline-flex items-center rounded-lg border bg-background p-1",
         compact && "scale-95",
       )}
     >
-      {(["en", "zh"] as const).map((option) => (
+      {APP_LOCALES.map((option) => (
         <button
           key={option}
           type="button"
+          aria-pressed={locale === option}
           onClick={() => setLocale(option)}
           className={cn(
             "rounded-md px-3 py-1.5 text-xs font-medium transition-colors",
@@ -25,7 +32,7 @@ export function LanguageSwitcher({ compact = false }: { compact?: boolean }) {
               : "text-muted-foreground hover:text-foreground",
           )}
         >
-          {option === "en" ? t("common.english") : t("common.chinese")}
+          {APP_LOCALE_LABELS[option]}
         </button>
       ))}
     </div>

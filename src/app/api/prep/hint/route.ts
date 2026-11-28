@@ -14,6 +14,9 @@ import { buildPrepHintPrompt } from "@/lib/ai/prompts/prep";
 import { resolvePrepResponseLanguage } from "@/lib/prep/answer-quality";
 import { supabaseAdmin } from "@/lib/supabase/admin";
 
+/** AI and network calls can be slow; lets hosts such as Vercel allow up to 5 minutes. */
+export const maxDuration = 300;
+
 const MAX_INSTRUCTION_CHARS = 280;
 const MAX_PREVIOUS_ANSWER_CHARS = 6000;
 

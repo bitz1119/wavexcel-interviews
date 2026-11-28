@@ -154,7 +154,7 @@ Edit `~/supabase-docker/.env` (`nano ~/supabase-docker/.env`).
 | `API_EXTERNAL_URL`, `SUPABASE_PUBLIC_URL` | `https://api.interviews.example.com` |
 | `ENABLE_EMAIL_SIGNUP` | `true` |
 | `ENABLE_EMAIL_AUTOCONFIRM` | `false` in production. Set it to `true` only for a quick test without email |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_ADMIN_EMAIL`, `SMTP_SENDER_NAME` | An email provider. Sign-up confirmation and password emails need it. Brevo or Resend free plans work, as does Oracle's Email Delivery service. Use port **587**: Oracle blocks outbound port 25 |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, `SMTP_ADMIN_EMAIL`, `SMTP_SENDER_NAME` | An email provider. Sign-up emails and the student portal's 6-digit code need it. Brevo or Resend free plans work, as does Oracle's Email Delivery service. Use port **587**: Oracle blocks outbound port 25 |
 
 Start it:
 
@@ -231,7 +231,9 @@ docker compose logs -f caddy
    in a chat interview. The AI report should appear.
 3. **Voice:** start a voice interview. If the browser console shows the
    socket closing with code `4401`, `SESSION_TOKEN_SECRET` is wrong.
-4. **Recordings:** after an interview with recording on, open Supabase Studio
+4. **Student portal:** register at `/register/student`, enter the 6-digit
+   email code, and confirm the invited interviews appear.
+5. **Recordings:** after an interview with recording on, open Supabase Studio
    (`https://<SUPABASE_DOMAIN>`, using your dashboard login) → Storage →
    `recordings`.
 

@@ -11,6 +11,7 @@ import { randomUUID } from "crypto";
 import { config } from "dotenv";
 import { WebSocket, WebSocketServer } from "ws";
 import { maxFollowUpsForDepth } from "../src/lib/follow-up-depth";
+import { HINDI_RESPONSE_RULE, isHindiLanguage } from "../src/lib/i18n";
 import { createLogger } from "../src/lib/logger";
 import { RELAY_MAX_PAYLOAD_BYTES, assertRelayAuthConfigured, authorizeRelayInit, checkRelayTicket, isAllowedOrigin } from "./relay-auth";
 import {
@@ -38,8 +39,9 @@ config({ path: ".env" });
 
 // ── Configuration ───────────────────────────────────────────────────
 
+// PORT is what hosts such as Railway, Render and Fly.io assign.
 const RELAY_PORT =
-  Number(process.env.OPENAI_VOICE_RELAY_PORT || process.env.VOICE_RELAY_PORT) ||
+  Number(process.env.OPENAI_VOICE_RELAY_PORT || process.env.VOICE_RELAY_PORT || process.env.PORT) ||
   8767;
 const AZURE_ENDPOINT = process.env.AZURE_OPENAI_ENDPOINT || "";
 const AZURE_API_KEY = process.env.AZURE_OPENAI_API_KEY || "";
@@ -366,7 +368,10 @@ When transitioning to a CODING or WHITEBOARD question:
   5. Discussion naturally CONCLUDED → Brief acknowledgement, then call signal_question_change
 
 ## Language Requirements
-- YOU MUST ALWAYS RESPOND IN ENGLISH. You must conduct this interview entirely in English. Do not switch to any other language under any circumstance.
+${isHindiLanguage(ctx.language)
+    ? `- YOU MUST ALWAYS SPEAK IN HINDI. ${HINDI_RESPONSE_RULE}
+- The questions above may be written in English. Ask them in natural spoken Hindi, keeping technical terms in English. Read answer options in the language they are written.`
+    : "- YOU MUST ALWAYS RESPOND IN ENGLISH. You must conduct this interview entirely in English. Do not switch to any other language under any circumstance."}
 
 ## Code and Whiteboard Visibility
 - You CAN see the participant's code and whiteboard! The system sends you real-time updates via [CODE_UPDATE] and [WHITEBOARD_UPDATE] messages containing their editor code and whiteboard images.
@@ -436,7 +441,7 @@ wss.on("connection", (browserWs) => {
         clearTimeout(timeout);
         browserWs.removeListener("message", handler);
         if (!checkRelayTicket(browserWs, msg)) return;
-        handleMicTest(browserWs);
+        handleMicTest(browserWs, typeof msg.language === "string" ? msg.language : undefined);
       } else if (msg.type === "init" && msg.context) {
         clearTimeout(timeout);
         browserWs.removeListener("message", handler);
@@ -451,7 +456,7 @@ wss.on("connection", (browserWs) => {
 
 // ── Mic test handler ────────────────────────────────────────────────
 
-async function handleMicTest(browserWs: WebSocket) {
+async function handleMicTest(browserWs: WebSocket, language?: string) {
   log.info(`Mic test mode (${USE_VOLC_ASR_PRIMARY ? "Volcengine" : "OpenAI"})`);
 
   let oaiWs: WebSocket | null = null;
@@ -599,7 +604,9 @@ async function handleMicTest(browserWs: WebSocket) {
           input: {
             format: { type: "audio/pcm", rate: 24000 },
             noise_reduction: { type: "far_field" },
-            transcription: { model: OPENAI_REALTIME_TRANSCRIPTION_MODEL },
+            transcription: isHindiLanguage(language)
+              ? { model: OPENAI_REALTIME_TRANSCRIPTION_MODEL, language: "hi" }
+              : { model: OPENAI_REALTIME_TRANSCRIPTION_MODEL },
             turn_detection: { type: "server_vad", threshold: 0.5, prefix_padding_ms: 300, silence_duration_ms: 300 },
           },
           output: { format: { type: "audio/pcm", rate: 24000 }, voice: AZURE_VOICE },
@@ -1223,7 +1230,11 @@ async function handleInterview(browserWs: WebSocket, ctx: InterviewContext) {
     return {
       format: { type: "audio/pcm", rate: 24000 as const },
       noise_reduction: { type: "far_field" as const },
-      transcription: { model: OPENAI_REALTIME_TRANSCRIPTION_MODEL },
+      // Without a hint Whisper often labels Hindi speech as Urdu and writes it
+      // in Perso-Arabic script, so Hindi interviews pin the language.
+      transcription: isHindiLanguage(ctx.language)
+        ? { model: OPENAI_REALTIME_TRANSCRIPTION_MODEL, language: "hi" }
+        : { model: OPENAI_REALTIME_TRANSCRIPTION_MODEL },
       turn_detection: {
         type: "semantic_vad" as const,
         eagerness: "low" as const,

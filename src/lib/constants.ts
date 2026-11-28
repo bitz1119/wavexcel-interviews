@@ -1,5 +1,6 @@
 export const LANGUAGES = [
   { value: "en", label: "English" },
+  { value: "hi", label: "Hindi (हिन्दी)" },
   { value: "zh", label: "Chinese (中文)" },
   { value: "es", label: "Spanish" },
   { value: "fr", label: "French" },

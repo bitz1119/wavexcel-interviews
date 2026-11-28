@@ -9,6 +9,7 @@ import {
     wasCameraSkipped,
     wasScreenSkipped,
 } from "@/lib/media-stream-store";
+import { uploadSessionMedia } from "@/lib/session-upload-client";
 import fixWebmDuration from "fix-webm-duration";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -410,19 +411,16 @@ export function useInterviewRecording({
 
         try {
           const fname = `recording-${Date.now()}.${ext}`;
-          const form = new FormData();
-          form.append("file", audioBlob, fname);
-          form.append("sessionId", sessionId);
-          form.append("type", "recording");
-          form.append("filename", fname);
-
-          const res = await fetch("/api/session/upload", {
-            method: "POST",
-            body: form,
+          // Direct-to-storage upload: recordings are often larger than
+          // serverless request limits (about 4.5 MB on Vercel).
+          const uploaded = await uploadSessionMedia({
+            sessionId,
+            type: "recording",
+            file: audioBlob,
+            filename: fname,
           });
-          if (res.ok) {
-            const data = await res.json();
-            audioUrl = data.url;
+          if (uploaded) {
+            audioUrl = uploaded.url;
             log.info("Audio uploaded:", audioUrl);
           }
         } catch (err) {
