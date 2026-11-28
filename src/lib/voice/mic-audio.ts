@@ -65,3 +65,56 @@ export function bufferMicAudioChunk(
   pending.push(chunk);
   while (pending.length > maxChunks) pending.shift();
 }
+
+/** Root-mean-square level of normalized samples (0 = silence, ~1 = full scale). */
+export function micChunkRms(input: Float32Array): number {
+  if (input.length === 0) return 0;
+  let sum = 0;
+  for (let i = 0; i < input.length; i++) sum += input[i] * input[i];
+  return Math.sqrt(sum / input.length);
+}
+
+/** Level above which a chunk counts as voice. Room noise after noise suppression sits well below. */
+export const MIC_VOICE_RMS_THRESHOLD = 0.02;
+/** Total voiced audio needed before the mic test trusts that someone spoke. */
+export const MIC_VOICE_REQUIRED_MS = 400;
+
+/**
+ * Local voice-activity check for the mic test, independent of speech recognition.
+ * Feed every capture chunk; returns true once enough voiced audio has been heard.
+ * Chunks inside the initial echo window (the spoken prompt's tail) are ignored.
+ */
+export function createVoiceActivityDetector({
+  sampleRate = MIC_AUDIO_SAMPLE_RATE,
+  threshold = MIC_VOICE_RMS_THRESHOLD,
+  requiredMs = MIC_VOICE_REQUIRED_MS,
+  ignoreFirstMs = 0,
+}: {
+  sampleRate?: number;
+  threshold?: number;
+  requiredMs?: number;
+  ignoreFirstMs?: number;
+} = {}): { push: (input: Float32Array) => boolean; readonly detected: boolean; readonly level: number } {
+  let elapsedMs = 0;
+  let voicedMs = 0;
+  let detected = false;
+  let level = 0;
+  return {
+    push(input) {
+      const chunkMs = (input.length / sampleRate) * 1000;
+      elapsedMs += chunkMs;
+      level = micChunkRms(input);
+      if (elapsedMs > ignoreFirstMs && level >= threshold) {
+        voicedMs += chunkMs;
+        if (voicedMs >= requiredMs) detected = true;
+      }
+      return detected;
+    },
+    get detected() {
+      return detected;
+    },
+    get level() {
+      return level;
+    },
+  };
+}
