@@ -196,7 +196,9 @@ Fill in:
 - `SESSION_TOKEN_SECRET`: generate it with `openssl rand -base64 48`.
 - At least one AI key (`GEMINI_API_KEY` is the cheapest to start with).
 - For voice: `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY` and
-  `AZURE_OPENAI_DEPLOYMENT`.
+  `AZURE_OPENAI_DEPLOYMENT`, or just `OPENAI_API_KEY` (OpenAI's Realtime API,
+  model `gpt-realtime`; Azure is used when both are set). The
+  **Configure voice relay** workflow can set these for you (docs/CI_CD.md).
 
 > **Using hosted Supabase instead of step 6?** Set `SUPABASE_DOMAIN` to your
 > project's host (`<ref>.supabase.co`) and delete the `{$SUPABASE_DOMAIN}`

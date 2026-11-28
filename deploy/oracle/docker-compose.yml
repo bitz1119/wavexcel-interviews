@@ -52,6 +52,9 @@ services:
       AZURE_OPENAI_API_KEY: ${AZURE_OPENAI_API_KEY:-}
       AZURE_OPENAI_DEPLOYMENT: ${AZURE_OPENAI_DEPLOYMENT:-gpt-realtime}
       AZURE_OPENAI_VOICE: ${AZURE_OPENAI_VOICE:-ash}
+      # Used when the Azure values are empty: OpenAI's own Realtime API.
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_REALTIME_MODEL: ${OPENAI_REALTIME_MODEL:-gpt-realtime}
       VOICE_ASR_PRIMARY: openai
       LOG_LEVEL: ${LOG_LEVEL:-info}
     ports:

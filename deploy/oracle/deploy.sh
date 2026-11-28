@@ -48,9 +48,10 @@ echo "Code: ${OLD_SHA:0:7} -> ${NEW_SHA:0:7}  ($(git log -1 --format=%s))"
 
 cd "$SCRIPT_DIR"
 
-# Start the voice relay only when Azure keys are configured.
+# Start the voice relay only when realtime keys are configured
+# (Azure OpenAI, or an OpenAI API key).
 PROFILES=()
-if grep -Eq '^AZURE_OPENAI_API_KEY=.+' .env; then
+if grep -Eq '^(AZURE_OPENAI_API_KEY|OPENAI_API_KEY)=.+' .env; then
   PROFILES=(--profile voice)
 fi
 

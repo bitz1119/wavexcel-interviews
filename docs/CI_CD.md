@@ -137,7 +137,11 @@ From now on, every merge to `main` that passes CI is live in about
   `gcloud compute os-login ssh-keys add --key-file ~/.ssh/wavexcel_actions.pub`
   instead (then use the username that command prints).
 - **Voice relay:** the deploy starts it automatically when
-  `AZURE_OPENAI_API_KEY` is set in `deploy/oracle/.env`.
+  `AZURE_OPENAI_API_KEY` or `OPENAI_API_KEY` is set in `deploy/oracle/.env`.
+  To set the key without logging in to the server, add it as a repo secret
+  (`OPENAI_API_KEY`, or `AZURE_OPENAI_ENDPOINT` + `AZURE_OPENAI_API_KEY`) and
+  run **Actions → Configure voice relay**. It writes the key into `.env`
+  (keeping a backup) and redeploys the live commit with the relay.
 - **Local changes on the server are discarded** on each deploy, except
   ignored files such as `deploy/oracle/.env`. Change code through GitHub,
   not on the server.
