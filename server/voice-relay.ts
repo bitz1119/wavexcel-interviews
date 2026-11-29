@@ -28,7 +28,11 @@ import { RELAY_MAX_PAYLOAD_BYTES, assertRelayAuthConfigured, authorizeRelayInit,
 import { callRelayLLM, logRelayLlmStartup } from "./relay-llm";
 import {
     activeSpeechHoldAction,
+    asrFinalCoalesceClass,
     asrPendingFinalDelayMs,
+    createProviderSpeechState,
+    noteProviderSpeechEvent,
+    providerSpeechHolding,
     collapseInternalAsrRepetitions,
     combineAsrSessionText,
     countFollowUpsSpent,
@@ -54,6 +58,7 @@ import {
 import { PROMPTS, SPOKEN } from "./voice-relay-prompts";
 import {
     resolveBigModelAsrLanguage,
+    type AsrResponse,
     type BigModelAsrConfig,
 } from "./volcengine-asr";
 import { asrApiKeyEnvName, connectStreamingAsr, resolveAsrProvider, type StreamingAsrConnection } from "./streaming-asr";
@@ -124,11 +129,18 @@ const ASR_FORCE_SPEECH_MAX_MS = 60_000;
  * Volc BigModel: silence longer than end_window_size (ms) forces definite=true and ends the turn.
  * Override: DOUBAO_ASR_END_WINDOW_MS
  */
+/**
+ * Turn-taking timings can be set with provider-neutral VOICE_ASR_* names (used by the
+ * Sarvam relay in deploy/oracle) or the older DOUBAO_ASR_* names.
+ */
+function asrTimingEnv(name: string): number {
+  return Number(process.env[`VOICE_ASR_${name}`] || process.env[`DOUBAO_ASR_${name}`]);
+}
 const ASR_END_WINDOW_MS = Math.max(
   ASR_ENDPOINT_MIN_MS,
   Math.min(
     ASR_END_WINDOW_MAX_MS,
-    Number(process.env.DOUBAO_ASR_END_WINDOW_MS) || ASR_END_WINDOW_DEFAULT_MS,
+    asrTimingEnv("END_WINDOW_MS") || ASR_END_WINDOW_DEFAULT_MS,
   ),
 );
 /**
@@ -153,7 +165,7 @@ const ASR_FINAL_COALESCE_MS = Math.max(
   0,
   Math.min(
     5_000,
-    Number(process.env.DOUBAO_ASR_FINAL_COALESCE_MS) || 1_500,
+    asrTimingEnv("FINAL_COALESCE_MS") || 1_500,
   ),
 );
 /**
@@ -165,7 +177,7 @@ const ASR_LONG_FINAL_COALESCE_MS = Math.max(
   ASR_FINAL_COALESCE_MS,
   Math.min(
     8_000,
-    Number(process.env.DOUBAO_ASR_LONG_FINAL_COALESCE_MS) || 3_000,
+    asrTimingEnv("LONG_FINAL_COALESCE_MS") || 3_000,
   ),
 );
 const ASR_SHORT_FINAL_COALESCE_MS = Math.max(
@@ -210,6 +222,13 @@ const ASR_MAX_ACTIVE_SPEECH_HOLD_MS = Math.max(
     Number(process.env.DOUBAO_ASR_MAX_ACTIVE_SPEECH_HOLD_MS) || 60_000,
   ),
 );
+/**
+ * After the provider reports the speaker stopped (`vad.speech_end`), how long to keep a
+ * pending turn open for that speech's final transcript before answering anyway.
+ */
+const PROVIDER_SPEECH_FINAL_GRACE_MS = 2_500;
+/** Longest a provider `speech_start` alone may hold a turn when no end or final arrives. */
+const PROVIDER_SPEECH_MAX_HOLD_MS = 30_000;
 const ASR_AUDIO_ACTIVITY_RMS_THRESHOLD = Math.max(
   0,
   Math.min(
@@ -945,6 +964,8 @@ async function handleMicTestConnection(browserWs: WebSocket, language?: string) 
         if (asrWs !== ws) return;
         const resp = ws.parseMessage(Buffer.from(data));
         if (!resp) return;
+        // VAD-only signal: nothing to transcribe for the mic test.
+        if (resp.speechEvent && resp.speechEvent.type !== "final") return;
 
         if (resp.errorCode != null) {
           log.error(`Mic test ASR error: ${resp.errorCode} ${resp.errorMessage}`);
@@ -1138,6 +1159,8 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
   let asrInterimStallChangedAt = 0;
   let asrInterimStallTimer: ReturnType<typeof setTimeout> | null = null;
   let lastUserAudioActivityAt = 0;
+  /** Provider VAD (Sarvam): is the speaker talking right now, before any transcript? */
+  const providerSpeech = createProviderSpeechState();
   let asrSessionFirstSpeechAt = 0;
   let lastAsrStuckRotationAt = 0;
   let consecutiveDuplicateSkips = 0;
@@ -1320,16 +1343,34 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
   }
 
   function getAsrFinalCoalesceDelay(text: string): number {
-    const wordCount = text.split(/\s+/).filter(Boolean).length;
-    const terminalPunctuation = /[.?!。？！]\s*$/.test(text);
-    const looksShortAndComplete =
-      wordCount <= 9 &&
-      terminalPunctuation &&
-      (/[?？]\s*$/.test(text) || /\b(?:yes|yeah|yep|no|okay|ok|hello|hi)\b/i.test(text));
-
-    if (looksShortAndComplete) return ASR_SHORT_FINAL_COALESCE_MS;
-    if (wordCount >= 18 || text.length >= 120) return ASR_LONG_FINAL_COALESCE_MS;
+    const kind = asrFinalCoalesceClass(text);
+    if (kind === "short") return ASR_SHORT_FINAL_COALESCE_MS;
+    if (kind === "long") return ASR_LONG_FINAL_COALESCE_MS;
     return ASR_FINAL_COALESCE_MS;
+  }
+
+  function isProviderSpeechHolding(): boolean {
+    return providerSpeechHolding(providerSpeech, Date.now(), {
+      finalGraceMs: PROVIDER_SPEECH_FINAL_GRACE_MS,
+      maxHoldMs: PROVIDER_SPEECH_MAX_HOLD_MS,
+    });
+  }
+
+  /**
+   * Provider VAD event. On speech start, a pending turn is kept open: the speaker paused
+   * and carried on, and committing now would answer them mid-sentence.
+   */
+  function handleProviderSpeechEvent(event: NonNullable<AsrResponse["speechEvent"]>) {
+    noteProviderSpeechEvent(providerSpeech, event, Date.now());
+    if (event.type !== "start") return;
+    lastUserAudioActivityAt = Date.now();
+    if (pendingAsrFinalText && pendingAsrFinalTimer) {
+      clearTimeout(pendingAsrFinalTimer);
+      pendingAsrFinalTimer = setTimeout(() => {
+        flushPendingAsrFinal("coalesced");
+      }, ASR_ACTIVE_SPEECH_HOLD_MS);
+      log.info(`ASR speech resumed — holding turn: "${pendingAsrFinalText.slice(0, 80)}"`);
+    }
   }
 
   function noteIncomingAudioActivity(pcm: Buffer) {
@@ -1552,6 +1593,17 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
       return;
     }
 
+    if (isProviderSpeechHolding()) {
+      if (pendingAsrFinalTimer) clearTimeout(pendingAsrFinalTimer);
+      pendingAsrFinalTimer = setTimeout(() => {
+        flushPendingAsrFinal(reason.endsWith("speaker still talking") ? reason : `${reason}, speaker still talking`);
+      }, ASR_ACTIVE_SPEECH_HOLD_MS);
+      if (!reason.endsWith("speaker still talking")) {
+        log.info(`ASR final held (${reason}, speaker still talking): "${rawText.slice(0, 80)}"`);
+      }
+      return;
+    }
+
     if (shouldHoldPendingAsrFinalForActiveSpeech(rawText)) {
       if (pendingAsrFinalTimer) {
         clearTimeout(pendingAsrFinalTimer);
@@ -1666,7 +1718,7 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
       }
 
       // Still audibly talking: the recognizer is behind, not finished. Keep waiting.
-      if (Date.now() - lastUserAudioActivityAt < ASR_ACTIVE_SPEECH_HOLD_MS) {
+      if (Date.now() - lastUserAudioActivityAt < ASR_ACTIVE_SPEECH_HOLD_MS || isProviderSpeechHolding()) {
         asrInterimStallTimer = setTimeout(commitIfSettled, ASR_ACTIVE_SPEECH_HOLD_MS);
         return;
       }
@@ -2923,12 +2975,21 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
     asrWs = nextWs;
     asrAlive = true;
     log.info(`ASR connected: provider=${ASR_PROVIDER}`);
+    // utterance_idx restarts with every provider session.
+    noteProviderSpeechEvent(providerSpeech, { type: "final" }, Date.now());
 
     nextWs.on("message", (data: Buffer) => {
       try {
         if (asrWs !== nextWs) return;
         const resp = nextWs.parseMessage(Buffer.from(data));
         if (!resp) return;
+
+        if (resp.speechEvent) {
+          handleProviderSpeechEvent(resp.speechEvent);
+          // VAD-only signals carry no transcript; keep them out of the session tracker,
+          // where an empty packet would read as the provider retracting the text.
+          if (resp.speechEvent.type !== "final") return;
+        }
 
         if (resp.errorCode != null) {
           log.error(`ASR error: ${resp.errorCode} ${resp.errorMessage}`);
