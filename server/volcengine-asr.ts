@@ -183,6 +183,11 @@ export interface AsrResponse {
   utterances?: AsrUtterance[];
   errorCode?: number;
   errorMessage?: string;
+  /**
+   * Provider voice-activity signal with no transcript (Sarvam `vad.speech_start` /
+   * `vad.speech_end`), or the utterance a final transcript completes.
+   */
+  speechEvent?: { type: "start" | "end" | "final"; utteranceIdx?: number };
 }
 
 export function parseAsrResponse(data: Buffer): AsrResponse {
