@@ -1223,3 +1223,84 @@ export function isConfirmedBargeIn(candidate: string, spokenText: string): boole
   // Judge the newest words: an uncommitted tail can start with echo and end with real speech.
   return !isLikelyTtsEcho(words.slice(-6).join(" "), spokenText);
 }
+
+// ── Turn-taking: wait for the speaker to finish ──────────────────────────────
+
+export type AsrFinalCoalesceClass = "short" | "normal" | "long";
+
+/**
+ * A whole reply that is only an acknowledgement ("Yes.", "Okay, sure.", "Haan ji.").
+ * Matching the whole utterance matters: providers such as Sarvam end every segment
+ * with a full stop, so "Yeah. What I am saying basically." is the start of an answer,
+ * not a finished "yeah".
+ */
+const SHORT_REPLY_PATTERN =
+  /^(?:(?:yes|yeah|yep|yup|no|nope|okay|ok|sure|right|correct|exactly|done|ready|hello|hi|thanks|thank you|haan|han|ha|nahi|nahin|ji)[\s,.!]*){1,3}$/i;
+
+/**
+ * How long a finalized segment should wait for more speech before the turn is committed:
+ * "short" only for a bare acknowledgement or a short question, "long" for long answers
+ * (people pause to think mid-answer), "normal" otherwise.
+ */
+export function asrFinalCoalesceClass(text: string): AsrFinalCoalesceClass {
+  const trimmed = text.trim();
+  const wordCount = trimmed.split(/\s+/).filter(Boolean).length;
+  if (wordCount >= 18 || trimmed.length >= 120) return "long";
+  if (wordCount <= 9 && /[?？]\s*$/.test(trimmed)) return "short";
+  if (SHORT_REPLY_PATTERN.test(trimmed)) return "short";
+  return "normal";
+}
+
+/**
+ * Provider voice-activity signals (Sarvam `vad.speech_start` / `vad.speech_end`).
+ * They arrive as soon as the speaker starts talking again, well before any transcript,
+ * so the relay can keep a pending turn open instead of answering mid-sentence.
+ */
+export interface ProviderSpeechState {
+  /** Utterance currently being spoken, or -1 when none. */
+  utteranceIdx: number;
+  startedAt: number;
+  endedAt: number;
+}
+
+export function createProviderSpeechState(): ProviderSpeechState {
+  return { utteranceIdx: -1, startedAt: 0, endedAt: 0 };
+}
+
+export function noteProviderSpeechEvent(
+  state: ProviderSpeechState,
+  event: { type: "start" | "end" | "final"; utteranceIdx?: number },
+  now: number,
+): void {
+  if (event.type === "start") {
+    state.utteranceIdx = event.utteranceIdx ?? state.utteranceIdx + 1;
+    state.startedAt = now;
+    state.endedAt = 0;
+    return;
+  }
+  if (state.utteranceIdx < 0) return;
+  if (event.type === "end") {
+    if (event.utteranceIdx == null || event.utteranceIdx === state.utteranceIdx) state.endedAt = now;
+    return;
+  }
+  // A final for this utterance (or a later one) means its words are now in the transcript.
+  if (event.utteranceIdx == null || event.utteranceIdx >= state.utteranceIdx) {
+    state.utteranceIdx = -1;
+    state.startedAt = 0;
+    state.endedAt = 0;
+  }
+}
+
+/**
+ * True while the speaker is talking, or has just stopped and the transcript for that
+ * speech has not arrived yet. Bounded both ways so a lost event can never stall a turn.
+ */
+export function providerSpeechHolding(
+  state: ProviderSpeechState,
+  now: number,
+  options: { finalGraceMs: number; maxHoldMs: number },
+): boolean {
+  if (state.utteranceIdx < 0) return false;
+  if (state.endedAt > 0) return now - state.endedAt < options.finalGraceMs;
+  return now - state.startedAt < options.maxHoldMs;
+}

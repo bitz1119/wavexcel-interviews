@@ -184,10 +184,10 @@ export interface AsrResponse {
   errorCode?: number;
   errorMessage?: string;
   /**
-   * The provider's VAD heard speech begin (Sarvam `vad.speech_start`). Carries no transcript;
-   * consumers use it only to hold a pending turn open, never as a barge-in signal.
+   * Provider voice-activity signal with no transcript (Sarvam `vad.speech_start` /
+   * `vad.speech_end`), or the utterance a final transcript completes.
    */
-  speechStart?: boolean;
+  speechEvent?: { type: "start" | "end" | "final"; utteranceIdx?: number };
 }
 
 export function parseAsrResponse(data: Buffer): AsrResponse {

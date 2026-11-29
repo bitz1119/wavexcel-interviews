@@ -77,11 +77,21 @@ test("interview languages map to Sarvam codes; Hindi uses codemix", () => {
 
 test("Sarvam transcripts become cumulative utterances; late partials never reopen a final", () => {
   const state = createSarvamAsrState();
-  assert.deepEqual(parseSarvamAsrResponse(state, { event: "vad.speech_start", utterance_idx: 0 }), { messageType: 9, speechStart: true });
+  // VAD signals carry no transcript, only the speech event the relay uses to hold a turn.
+  assert.deepEqual(
+    parseSarvamAsrResponse(state, { event: "vad.speech_start", utterance_idx: 0 }),
+    { messageType: 0, speechEvent: { type: "start", utteranceIdx: 0 } },
+  );
   let r = parseSarvamAsrResponse(state, { event: "transcript.partial", utterance_idx: 0, text: "मेरा नाम" });
   assert.deepEqual(r?.utterances, [{ text: "मेरा नाम", definite: false }]);
+  assert.equal(r?.speechEvent, undefined, "partials are not speech events");
+  assert.deepEqual(
+    parseSarvamAsrResponse(state, { event: "vad.speech_end", utterance_idx: 0 }),
+    { messageType: 0, speechEvent: { type: "end", utteranceIdx: 0 } },
+  );
   r = parseSarvamAsrResponse(state, { event: "transcript.final", utterance_idx: 0, text: "मेरा नाम Asha है" });
   assert.equal(r?.text, "मेरा नाम Asha है");
+  assert.deepEqual(r?.speechEvent, { type: "final", utteranceIdx: 0 });
   assert.equal(parseSarvamAsrResponse(state, { event: "transcript.partial", utterance_idx: 0, text: "x" }), null);
   r = parseSarvamAsrResponse(state, { event: "transcript.partial", utterance_idx: 1, text: "I know SQL" });
   assert.equal(r?.text, "मेरा नाम Asha है I know SQL");

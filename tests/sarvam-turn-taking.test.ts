@@ -127,7 +127,7 @@ test("barge-in needs real words that are not playback echo", () => {
 test("Sarvam speech start is surfaced without a transcript", () => {
   const state = createSarvamAsrState();
   const response = parseSarvamAsrResponse(state, { event: "vad.speech_start", utterance_idx: 3 });
-  assert.equal(response?.speechStart, true);
+  assert.deepEqual(response?.speechEvent, { type: "start", utteranceIdx: 3 });
   assert.equal(response?.text, undefined);
 });
 

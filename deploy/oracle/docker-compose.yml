@@ -90,6 +90,11 @@ services:
       SARVAM_TTS_MODEL: ${SARVAM_TTS_MODEL:-bulbul:v3}
       SARVAM_TTS_SPEAKER: ${SARVAM_TTS_SPEAKER:-shubh}
       SARVAM_TTS_PACE: ${SARVAM_TTS_PACE:-}
+      # Turn-taking (ms). Empty = defaults: 800 silence, then 2000 / 2500 (long answers)
+      # more before the interviewer replies; unfinished answers wait 4500.
+      VOICE_ASR_END_WINDOW_MS: ${VOICE_ASR_END_WINDOW_MS:-}
+      VOICE_ASR_FINAL_COALESCE_MS: ${VOICE_ASR_FINAL_COALESCE_MS:-}
+      VOICE_ASR_LONG_FINAL_COALESCE_MS: ${VOICE_ASR_LONG_FINAL_COALESCE_MS:-}
       # Interviewer model: Sarvam by default; set RELAY_LLM_PROVIDER=gemini
       # (with GEMINI_API_KEY) to use Gemini instead.
       RELAY_LLM_PROVIDER: ${RELAY_LLM_PROVIDER:-sarvam}

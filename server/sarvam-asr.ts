@@ -97,8 +97,12 @@ export function parseSarvamAsrResponse(state: SarvamAsrState, event: SarvamAsrEv
   const idx = typeof event.utterance_idx === "number" ? event.utterance_idx : undefined;
   if (event.event === "vad.speech_start") {
     if (idx != null && !state.utterances.has(idx)) state.utterances.set(idx, { text: "", definite: false });
-    // Surfaced without text so the relay can hold a pending turn while the candidate resumes.
-    return { messageType: 9, speechStart: true };
+    // No transcript yet, but the relay must know the speaker resumed so it does not
+    // answer a pending turn mid-sentence.
+    return { messageType: 0, speechEvent: { type: "start", utteranceIdx: idx } };
+  }
+  if (event.event === "vad.speech_end") {
+    return { messageType: 0, speechEvent: { type: "end", utteranceIdx: idx } };
   }
   const final = event.event === "transcript.final";
   const partial = event.event === "transcript.partial";
@@ -114,5 +118,6 @@ export function parseSarvamAsrResponse(state: SarvamAsrState, event: SarvamAsrEv
     messageType: 9,
     text: utterances.map((u) => u.text).filter(Boolean).join(" "),
     utterances,
+    ...(final ? { speechEvent: { type: "final" as const, utteranceIdx: idx } } : {}),
   };
 }
