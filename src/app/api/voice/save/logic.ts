@@ -10,6 +10,14 @@ export type VoiceSavePayload = {
   currentQuestionIndex?: number;
 };
 
+/**
+ * Participants may only write their own turns and the interviewer's spoken turns.
+ * Clients send lowercase roles; anything that is not the interviewer is the candidate.
+ */
+export function normalizeVoiceRole(role: unknown): "user" | "assistant" {
+  return typeof role === "string" && role.toLowerCase() === "assistant" ? "assistant" : "user";
+}
+
 export type ActivitySegment = { enteredAt: string; leftAt: string | null };
 
 const ACTIVITY_GAP_CAP_MS = 5 * 60 * 1000;
