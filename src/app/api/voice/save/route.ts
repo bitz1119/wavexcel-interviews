@@ -16,6 +16,7 @@ import {
   type ProgressSession,
   type VoiceSaveOps,
   type VoiceSavePayload,
+  normalizeVoiceRole,
 } from "./logic";
 
 /** AI and network calls can be slow; lets hosts such as Vercel allow up to 5 minutes. */
@@ -27,7 +28,7 @@ const voiceSaveOps: VoiceSaveOps = {
     await supabaseAdmin.from("messages").insert(
       messages.map((m) => ({
         sessionId,
-        role: m.role === "user" ? ("USER" as const) : ("ASSISTANT" as const),
+        role: normalizeVoiceRole(m.role) === "assistant" ? ("ASSISTANT" as const) : ("USER" as const),
         content: m.content,
         contentType: "TEXT" as const,
         questionId: m.questionId || null,
@@ -132,8 +133,7 @@ export async function POST(req: Request) {
       .filter((m) => m && typeof m.content === "string")
       .map((m) => ({
         ...m,
-        // Participants may only write their own turns and the interviewer's spoken turns.
-        role: m.role === "ASSISTANT" || m.role === "assistant" ? m.role : "USER",
+        role: normalizeVoiceRole(m.role),
         content: m.content.slice(0, MAX_MESSAGE_CHARS),
       }));
   }

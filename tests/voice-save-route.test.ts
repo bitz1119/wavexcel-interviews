@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  normalizeVoiceRole,
   computeMessageBasedDuration,
   computeSegmentDuration,
   handleVoiceSave,
@@ -397,4 +398,13 @@ test("handleVoiceSave surfaces storage failures", async () => {
   const result = await handleVoiceSave({ sessionId: "s4" }, failingOps);
   assert.equal(result.status, 500);
   assert.ok(errorLogs.some((a) => a[1] instanceof Error && a[1].message === "db down"));
+});
+
+test("normalizeVoiceRole keeps candidate turns as user (regression: they were saved as ASSISTANT)", () => {
+  assert.equal(normalizeVoiceRole("user"), "user");
+  assert.equal(normalizeVoiceRole("USER"), "user");
+  assert.equal(normalizeVoiceRole("assistant"), "assistant");
+  assert.equal(normalizeVoiceRole("ASSISTANT"), "assistant");
+  assert.equal(normalizeVoiceRole("system"), "user");
+  assert.equal(normalizeVoiceRole(undefined), "user");
 });
