@@ -28,7 +28,9 @@ import { RELAY_MAX_PAYLOAD_BYTES, assertRelayAuthConfigured, authorizeRelayInit,
 import { callRelayLLM, logRelayLlmStartup } from "./relay-llm";
 import {
     activeSpeechHoldAction,
+    asrCoalesceTargetMs,
     asrPendingFinalDelayMs,
+    classifyAsrTurnTail,
     collapseInternalAsrRepetitions,
     combineAsrSessionText,
     countFollowUpsSpent,
@@ -37,6 +39,7 @@ import {
     finalizeTurnBudgetResponse,
     hasAnsweredCurrentQuestion,
     isAsrRollingRevision,
+    isConfirmedBargeIn,
     isUserEndRequest,
     isUserSkipRequest,
     markAsrSessionCommitted,
@@ -231,6 +234,54 @@ const ASR_STUCK_TEXT_ROTATE_MS = Math.max(
     Number(process.env.DOUBAO_ASR_STUCK_TEXT_ROTATE_MS) || 5_000,
   ),
 );
+/**
+ * Sarvam (and other non-Seed providers) punctuate every final and endpoint on short VAD silences,
+ * so a thinking pause mid-answer arrives as a "finished" sentence. These windows are measured from
+ * the last transcript change and replace the Seed coalesce timings for non-Seed providers; the
+ * turn tail (see classifyAsrTurnTail) picks which one applies.
+ */
+function envMs(name: string, fallback: number, min: number, max: number): number {
+  const raw = Number(process.env[name]);
+  const value = Number.isFinite(raw) && raw > 0 ? raw : fallback;
+  return Math.max(min, Math.min(max, value));
+}
+/** Sarvam VAD silence_duration_ms for interviews (mic test keeps MIC_TEST_ASR_END_WINDOW_MS). */
+const SARVAM_ASR_SILENCE_MS = envMs("SARVAM_ASR_SILENCE_MS", 800, 600, 3_000);
+const SARVAM_FINAL_COALESCE_MS = envMs("SARVAM_FINAL_COALESCE_MS", 2_000, 0, 8_000);
+const SARVAM_LONG_FINAL_COALESCE_MS = envMs("SARVAM_LONG_FINAL_COALESCE_MS", 2_500, SARVAM_FINAL_COALESCE_MS, 8_000);
+const SARVAM_ACK_FINAL_COALESCE_MS = envMs("SARVAM_ACK_FINAL_COALESCE_MS", 1_000, 0, SARVAM_FINAL_COALESCE_MS);
+const SARVAM_INCOMPLETE_FINAL_COALESCE_MS = envMs("SARVAM_INCOMPLETE_FINAL_COALESCE_MS", 4_500, SARVAM_FINAL_COALESCE_MS, 8_000);
+/** A filler-only final ("Umm.") never becomes a turn; it is re-armed up to this long, then dropped. */
+const NON_SEED_FILLER_ONLY_MAX_HOLD_MS = 7_000;
+/**
+ * Safety cap on holding a pending final after the provider reported speech start without a new
+ * final. Sarvam's VAD also fires on coughs and breaths, so this is short and used once per final.
+ */
+const NON_SEED_SPEECH_START_MAX_HOLD_MS = envMs("SARVAM_SPEECH_START_MAX_HOLD_MS", 2_500, 500, 8_000);
+/** Silence after an unfinished thought (model answered [WAIT]) before one gentle prompt. */
+const NON_SEED_WAIT_NUDGE_MS = envMs("SARVAM_WAIT_NUDGE_MS", 8_000, 500, 30_000);
+/** After [WAIT], nudge anyway once this long has passed, even if the microphone still hears noise. */
+const NON_SEED_WAIT_NUDGE_MAX_MS = Math.max(NON_SEED_WAIT_NUDGE_MS, 16_000);
+/** Extra hold, beyond the incomplete window, for a short unfinished pending text while the mic is active. */
+const NON_SEED_SHORT_ACTIVE_HOLD_MS = 3_000;
+/**
+ * A barge-in this early in playback retracts the turn the reply answered (the reply most likely
+ * answered a fragment). Later barge-ins keep the reply in history as before.
+ */
+const NON_SEED_EARLY_BARGE_IN_MS = envMs("SARVAM_EARLY_BARGE_IN_MS", 3_000, 0, 10_000);
+/** Keep-alive silence is skipped while real microphone audio has been forwarded this recently. */
+const KEEPALIVE_SKIP_AFTER_AUDIO_MS = 3_000;
+/**
+ * Non-Seed backstops must never undercut the coalesce windows above: the interim-stall timer only
+ * starts a window, and the stuck-text rotation must not fire inside an ordinary thinking pause.
+ */
+const NON_SEED_INTERIM_STALL_COMMIT_MS = ASR_INTERIM_STALL_COMMIT_MS <= 0 ? 0
+  : Math.max(ASR_INTERIM_STALL_COMMIT_MS, SARVAM_INCOMPLETE_FINAL_COALESCE_MS + 1_000);
+const NON_SEED_STUCK_TEXT_ROTATE_MS = Math.max(ASR_STUCK_TEXT_ROTATE_MS, SARVAM_INCOMPLETE_FINAL_COALESCE_MS + 1_500);
+/** With no max-hold valve for non-Seed providers, stop holding unchanged text this long (noisy rooms). */
+const NON_SEED_ACTIVE_SPEECH_RELEASE_MS = Math.max(12_000, NON_SEED_STUCK_TEXT_ROTATE_MS * 2);
+const EFFECTIVE_INTERIM_STALL_COMMIT_MS = ASR_PROVIDER === "seed" ? ASR_INTERIM_STALL_COMMIT_MS : NON_SEED_INTERIM_STALL_COMMIT_MS;
+const EFFECTIVE_STUCK_TEXT_ROTATE_MS = ASR_PROVIDER === "seed" ? ASR_STUCK_TEXT_ROTATE_MS : NON_SEED_STUCK_TEXT_ROTATE_MS;
 const ASR_RECENT_FINAL_REPLAY_TTL_MS = 90_000;
 const ASR_RECENT_FINAL_REPLAY_MIN_UNITS = 8;
 
@@ -828,8 +879,11 @@ const wss = new WebSocketServer({
   verifyClient: ({ req }: { req: import("node:http").IncomingMessage }) => isAllowedOrigin(req),
 });
 log.info(`ASR: provider=${ASR_PROVIDER}, model/resource=${ASR_PROVIDER === "sarvam" ? SARVAM_ASR_MODEL : ASR_PROVIDER === "qwen" ? QWEN_ASR_MODEL : ASR_PROVIDER === "qwen-audio" ? QWEN_AUDIO_ASR_MODEL : ASR_RESOURCE_ID}`);
-log.info(`ASR VAD: silence=${ASR_END_WINDOW_MS}ms${ASR_PROVIDER === "seed" ? `, force_to_speech=${ASR_FORCE_SPEECH_MS}ms` : `, noise_threshold=${QWEN_ASR_NOISE_THRESHOLD}`}`);
-log.info(`ASR final coalescing: normal=${ASR_FINAL_COALESCE_MS}ms, long=${ASR_LONG_FINAL_COALESCE_MS}ms, quiet=${ASR_PENDING_FINAL_QUIET_MS}ms, active_speech_hold=${ASR_ACTIVE_SPEECH_HOLD_MS}ms, max_active_hold=${ASR_PROVIDER === "seed" ? `${ASR_MAX_ACTIVE_SPEECH_HOLD_MS}ms` : "disabled"}, session_max_speech=${ASR_PROVIDER === "seed" ? `${ASR_SESSION_MAX_CONTINUOUS_SPEECH_MS}ms` : "disabled"}, stuck_rotate=${ASR_STUCK_TEXT_ROTATE_MS}ms, interim_stall_commit=${ASR_INTERIM_STALL_COMMIT_MS}ms`);
+log.info(`ASR VAD: silence=${ASR_PROVIDER === "sarvam" ? SARVAM_ASR_SILENCE_MS : ASR_END_WINDOW_MS}ms${ASR_PROVIDER === "seed" ? `, force_to_speech=${ASR_FORCE_SPEECH_MS}ms` : `, noise_threshold=${QWEN_ASR_NOISE_THRESHOLD}`}`);
+log.info(`ASR final coalescing: normal=${ASR_FINAL_COALESCE_MS}ms, long=${ASR_LONG_FINAL_COALESCE_MS}ms, quiet=${ASR_PENDING_FINAL_QUIET_MS}ms, active_speech_hold=${ASR_ACTIVE_SPEECH_HOLD_MS}ms, max_active_hold=${ASR_PROVIDER === "seed" ? `${ASR_MAX_ACTIVE_SPEECH_HOLD_MS}ms` : "disabled"}, session_max_speech=${ASR_PROVIDER === "seed" ? `${ASR_SESSION_MAX_CONTINUOUS_SPEECH_MS}ms` : "disabled"}, stuck_rotate=${EFFECTIVE_STUCK_TEXT_ROTATE_MS}ms, interim_stall_commit=${EFFECTIVE_INTERIM_STALL_COMMIT_MS}ms`);
+if (ASR_PROVIDER !== "seed") {
+  log.info(`ASR turn-taking (${ASR_PROVIDER}): sarvam_silence=${SARVAM_ASR_SILENCE_MS}ms, coalesce normal=${SARVAM_FINAL_COALESCE_MS}ms, long=${SARVAM_LONG_FINAL_COALESCE_MS}ms, ack=${SARVAM_ACK_FINAL_COALESCE_MS}ms, incomplete=${SARVAM_INCOMPLETE_FINAL_COALESCE_MS}ms, filler_max_hold=${NON_SEED_FILLER_ONLY_MAX_HOLD_MS}ms, speech_start_max_hold=${NON_SEED_SPEECH_START_MAX_HOLD_MS}ms, wait_nudge=${NON_SEED_WAIT_NUDGE_MS}ms`);
+}
 if (TTS_PROVIDER === "sarvam") {
   const sarvamTts = getSarvamTtsOptions();
   log.info(`TTS: provider=sarvam, model=${sarvamTts.model || "bulbul:v3"}, speaker=${sarvamTts.speaker || "shubh"}`);
@@ -954,6 +1008,7 @@ async function handleMicTestConnection(browserWs: WebSocket, language?: string) 
           }
           return;
         }
+        if (resp.speechStart) return;
 
         // Volcengine repeats every settled segment on each packet, so act on the single
         // uncommitted update rather than re-announcing finished segments.
@@ -1176,6 +1231,36 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
   let lastAssistantMessageWallClockMs = 0;
   const recentAcceptedUserFinals: RecentAsrFinal[] = [];
 
+  // ── Non-Seed turn-taking state ────────────────────────────────
+  /** Last time real microphone audio was forwarded to ASR (keep-alive silence is skipped then). */
+  let lastRealAudioForwardedAt = 0;
+  /** A pending final whose commit timer is paused because the provider heard speech start again. */
+  let pendingHeldForSpeechStart = false;
+  let speechStartHoldTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The speech-start hold already ran for the current final; noise must not pause it again. */
+  let speechStartHoldUsed = false;
+  /** After the model answered [WAIT]: one gentle prompt if the candidate stays silent. */
+  let waitNudgeTimer: ReturnType<typeof setTimeout> | null = null;
+  /** When the current [WAIT] began, to cap how long mic noise can postpone the nudge. */
+  let waitNudgeStartedAt = 0;
+  /** Question on which a forced follow-up-limit [NEXT] was already turned into [WAIT] once. */
+  let forcedNextDeferredForQuestion = -1;
+  /** Text the interviewer is currently speaking, to recognise speaker echo in barge-in candidates. */
+  let currentTtsText = "";
+  /**
+   * The committed user turn the in-flight response answers. Until the reply has been heard in full
+   * it can be retracted and merged with what the candidate says next (non-Seed only).
+   */
+  let inflightUserTurn: {
+    text: string;
+    abort: AbortController;
+    ttsStarted: boolean;
+    ttsStartedAt: number;
+    recentFinalsBefore: RecentAsrFinal[];
+    agentResponsesBefore: string[];
+    correctionBefore: boolean;
+  } | null = null;
+
   function rememberAcceptedUserFinal(text: string) {
     const finalText = text.replace(/\s+/g, " ").trim();
     if (!finalText) return;
@@ -1280,6 +1365,8 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
 
   const NEXT_TOKEN = "[NEXT]";
   const PREV_TOKEN = "[PREV]";
+  /** Non-Seed only: the model's way of saying "they are not finished — say nothing". */
+  const WAIT_TOKEN = "[WAIT]";
 
   function clearAsrInterimStall() {
     if (asrInterimStallTimer) {
@@ -1290,11 +1377,30 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
     asrInterimStallChangedAt = 0;
   }
 
+  function clearSpeechStartHold() {
+    pendingHeldForSpeechStart = false;
+    if (speechStartHoldTimer) {
+      clearTimeout(speechStartHoldTimer);
+      speechStartHoldTimer = null;
+    }
+  }
+
+  function clearWaitNudge() {
+    if (waitNudgeTimer) {
+      clearTimeout(waitNudgeTimer);
+      waitNudgeTimer = null;
+    }
+    waitNudgeStartedAt = 0;
+  }
+
   function clearPendingAsrFinal() {
     if (pendingAsrFinalTimer) {
       clearTimeout(pendingAsrFinalTimer);
       pendingAsrFinalTimer = null;
     }
+    clearSpeechStartHold();
+    speechStartHoldUsed = false;
+    clearWaitNudge();
     clearAsrInterimStall();
     pendingAsrFinalText = "";
     pendingAsrFinalPrefix = "";
@@ -1320,6 +1426,15 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
   }
 
   function getAsrFinalCoalesceDelay(text: string): number {
+    if (ASR_PROVIDER !== "seed") {
+      return asrCoalesceTargetMs({
+        text,
+        normalMs: SARVAM_FINAL_COALESCE_MS,
+        longMs: SARVAM_LONG_FINAL_COALESCE_MS,
+        ackMs: SARVAM_ACK_FINAL_COALESCE_MS,
+        incompleteMs: SARVAM_INCOMPLETE_FINAL_COALESCE_MS,
+      });
+    }
     const wordCount = text.split(/\s+/).filter(Boolean).length;
     const terminalPunctuation = /[.?!。？！]\s*$/.test(text);
     const looksShortAndComplete =
@@ -1353,7 +1468,17 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
   function shouldHoldPendingAsrFinalForActiveSpeech(finalText: string): boolean {
     if (!finalText || ASR_ACTIVE_SPEECH_HOLD_MS <= 0) return false;
     const wordCount = finalText.split(/\s+/).filter(Boolean).length;
-    if (wordCount < 12 && finalText.length < 80) return false;
+    const shortText = wordCount < 12 && finalText.length < 80;
+    if (shortText) {
+      if (ASR_PROVIDER === "seed") return false;
+      // Other providers hold a short pending text only while it sounds unfinished ("So, um, the
+      // example is"), and only briefly: room noise must not keep "Yes." or a complete short answer
+      // waiting for the long-answer release valve.
+      const tail = classifyAsrTurnTail(finalText);
+      if (tail === "ack" || tail === "complete") return false;
+      const unchangedMs = pendingAsrFinalLastChangedAt > 0 ? Date.now() - pendingAsrFinalLastChangedAt : 0;
+      if (unchangedMs >= SARVAM_INCOMPLETE_FINAL_COALESCE_MS + NON_SEED_SHORT_ACTIVE_HOLD_MS) return false;
+    }
     const heldForMs = pendingAsrFinalStartedAt ? Date.now() - pendingAsrFinalStartedAt : 0;
     const recentlyChanged =
       pendingAsrFinalLastChangedAt > 0 &&
@@ -1386,13 +1511,18 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
       pendingAsrFinalLastChangedAt > 0
         ? Date.now() - pendingAsrFinalLastChangedAt
         : 0;
+    // Non-Seed providers have no max-hold valve; sustained room noise must not strand the turn.
+    if (ASR_PROVIDER !== "seed" && textStuckMs >= NON_SEED_ACTIVE_SPEECH_RELEASE_MS) {
+      log.warn(`ASR pending text unchanged ${textStuckMs}ms while mic active; releasing turn`);
+      return false;
+    }
     const sinceLastStuckRotation = lastAsrStuckRotationAt > 0
       ? Date.now() - lastAsrStuckRotationAt
       : Infinity;
     if (
-      ASR_STUCK_TEXT_ROTATE_MS > 0 &&
-      textStuckMs >= ASR_STUCK_TEXT_ROTATE_MS &&
-      sinceLastStuckRotation >= ASR_STUCK_TEXT_ROTATE_MS
+      EFFECTIVE_STUCK_TEXT_ROTATE_MS > 0 &&
+      textStuckMs >= EFFECTIVE_STUCK_TEXT_ROTATE_MS &&
+      sinceLastStuckRotation >= EFFECTIVE_STUCK_TEXT_ROTATE_MS
     ) {
       log.warn(
         `ASR text stuck for ${textStuckMs}ms while mic active; rotating ASR session to recover`,
@@ -1565,6 +1695,27 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
       return;
     }
 
+    // A bare "Umm." is not a turn. Keep listening for the rest of the thought, then drop it.
+    if (ASR_PROVIDER !== "seed" && classifyAsrTurnTail(rawText) === "filler_only") {
+      const heldForMs = pendingAsrFinalStartedAt ? Date.now() - pendingAsrFinalStartedAt : 0;
+      if (heldForMs < NON_SEED_FILLER_ONLY_MAX_HOLD_MS) {
+        if (pendingAsrFinalTimer) clearTimeout(pendingAsrFinalTimer);
+        const rearmMs = Math.max(250, Math.min(
+          SARVAM_INCOMPLETE_FINAL_COALESCE_MS,
+          NON_SEED_FILLER_ONLY_MAX_HOLD_MS - heldForMs,
+        ));
+        pendingAsrFinalTimer = setTimeout(() => {
+          flushPendingAsrFinal(`${reason}, filler re-check`);
+        }, rearmMs);
+        log.info(`ASR filler-only final kept pending (${heldForMs}ms held): "${rawText.slice(0, 40)}"`);
+        return;
+      }
+      log.info(`ASR filler-only final dropped after ${heldForMs}ms: "${rawText.slice(0, 40)}"`);
+      clearPendingAsrFinal();
+      sendAsrCancelled("filler_only");
+      return;
+    }
+
     clearPendingAsrFinal();
 
     let finalText = collapseInternalAsrRepetitions(rawText);
@@ -1634,7 +1785,7 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
    * silent microphone are required, and the coalesce window is served in full afterwards.
    */
   function trackAsrInterimStall(text: string) {
-    if (ASR_INTERIM_STALL_COMMIT_MS <= 0) return;
+    if (EFFECTIVE_INTERIM_STALL_COMMIT_MS <= 0) return;
     const trimmed = text.trim();
     if (trimmed.length < 2) {
       clearAsrInterimStall();
@@ -1677,7 +1828,7 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
       schedulePendingAsrFinal(stalled, "interim stall");
     };
 
-    asrInterimStallTimer = setTimeout(commitIfSettled, ASR_INTERIM_STALL_COMMIT_MS);
+    asrInterimStallTimer = setTimeout(commitIfSettled, EFFECTIVE_INTERIM_STALL_COMMIT_MS);
   }
 
   function schedulePendingAsrFinal(text: string, reason: string) {
@@ -1691,6 +1842,10 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
       return;
     }
 
+    // A new final ends any speech-start hold (and re-allows one), and new speech supersedes a [WAIT] nudge.
+    clearSpeechStartHold();
+    speechStartHoldUsed = false;
+    clearWaitNudge();
     pendingAsrFinalText = text;
     pendingAsrFinalLastChangedAt = Date.now();
     if (!pendingAsrFinalStartedAt) {
@@ -1710,6 +1865,162 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
     log.info(
       `ASR final pending (${reason}, ${delay}ms): "${text.slice(0, 80)}"`,
     );
+  }
+
+  /**
+   * Non-Seed: the provider heard the candidate start talking again while a final was waiting to be
+   * committed. Pause the commit until the next final arrives (bounded by a safety hold). This is
+   * never a barge-in signal: it carries no words and fires on any voice activity.
+   */
+  function handleProviderSpeechStart() {
+    if (interviewDone || endingInterview || isTransitioning) return;
+    // Voice activity alone (a cough, a breath, a chair) proves nothing: it never retracts an
+    // in-flight turn (real words do, via the "candidate resumed" path) and only postpones a [WAIT]
+    // nudge rather than cancelling it.
+    if (waitNudgeTimer) armWaitNudge({ keepStart: true });
+    if (!pendingAsrFinalText || !pendingAsrFinalTimer || speechStartHoldUsed) return;
+
+    clearTimeout(pendingAsrFinalTimer);
+    pendingAsrFinalTimer = null;
+    pendingHeldForSpeechStart = true;
+    speechStartHoldUsed = true;
+    if (speechStartHoldTimer) clearTimeout(speechStartHoldTimer);
+    speechStartHoldTimer = setTimeout(() => {
+      speechStartHoldTimer = null;
+      if (!pendingHeldForSpeechStart || !pendingAsrFinalText) return;
+      pendingHeldForSpeechStart = false;
+      // No final followed the speech start: serve the normal window from the last transcript
+      // change rather than committing at once, which would cut off a candidate still mid-thought.
+      if (pendingAsrFinalTimer) clearTimeout(pendingAsrFinalTimer);
+      const delay = pendingAsrFinalDelay(pendingAsrFinalText);
+      pendingAsrFinalTimer = setTimeout(() => {
+        flushPendingAsrFinal("speech-start hold expired");
+      }, delay);
+      log.info(`ASR speech-start hold expired without a final — commit in ${delay}ms`);
+    }, NON_SEED_SPEECH_START_MAX_HOLD_MS);
+    log.info(`ASR speech start — holding pending final: "${pendingAsrFinalText.slice(0, 80)}"`);
+  }
+
+  /**
+   * Non-Seed: take back the user turn the current response answers, because the candidate kept
+   * talking before hearing the reply (or the model chose [WAIT]). The turn's text becomes the
+   * pending prefix so it merges with what follows into one answer. Returns true when retracted.
+   */
+  function retractInflightUserTurn(
+    reason: string,
+    opts: { allowDuringTts?: boolean; armCommitTimer?: boolean } = {},
+  ): boolean {
+    const turn = inflightUserTurn;
+    if (
+      ASR_PROVIDER === "seed" ||
+      !turn ||
+      turn.abort.signal.aborted ||
+      interviewDone ||
+      endingInterview ||
+      isTransitioning ||
+      (turn.ttsStarted && !opts.allowDuringTts)
+    ) {
+      return false;
+    }
+    // Late in playback the reply was heard (often a real follow-up question the candidate is now
+    // answering): keep it and the turn it answered.
+    if (turn.ttsStarted && Date.now() - turn.ttsStartedAt > NON_SEED_EARLY_BARGE_IN_MS) return false;
+    inflightUserTurn = null;
+    turn.abort.abort();
+
+    const last = questionTranscript[questionTranscript.length - 1];
+    if (last?.role === "user" && last.text === turn.text) {
+      questionTranscript.pop();
+      userTurnsOnCurrentQ = Math.max(0, userTurnsOnCurrentQ - 1);
+    }
+    recentAcceptedUserFinals.splice(0, recentAcceptedUserFinals.length, ...turn.recentFinalsBefore);
+    recentAgentResponses.splice(0, recentAgentResponses.length, ...turn.agentResponsesBefore);
+    lastResponseWasCorrection = turn.correctionBefore;
+
+    let prefix = turn.text.trim();
+    const queued = queuedUserUtteranceWhileGenerating.trim();
+    queuedUserUtteranceWhileGenerating = "";
+    if (queued) prefix = combineAsrSessionText(prefix, queued, true);
+    // A deferred final from this same ASR session is already part of the live uncommitted tail.
+    const deferred = pendingUserUtteranceWhileSuppressed.trim();
+    pendingUserUtteranceWhileSuppressed = "";
+    const liveTail = asrSession.lastEmittedText.trim();
+    if (
+      deferred &&
+      !normalizeUserUtteranceKey(liveTail).includes(normalizeUserUtteranceKey(deferred)) &&
+      !looksLikeAssistantPlaybackEcho(deferred, questionTranscript)
+    ) {
+      prefix = combineAsrSessionText(prefix, deferred, true);
+    }
+
+    preserveAsrOnReopen = true;
+    suppressAsrResults = false;
+    pendingAsrFinalPrefix = prefix;
+    const pendingText = pendingTextForSessionUpdate(liveTail);
+    log.info(`Retracted user turn (${reason}) — merging with continued speech: "${pendingText.slice(0, 80)}"`);
+    if (browserWs.readyState === WebSocket.OPEN) {
+      browserWs.send(JSON.stringify({ type: "user_turn_retracted", text: turn.text }));
+    }
+
+    if (opts.armCommitTimer === false) {
+      // Held without a timer: the next speech arms the commit, silence arms a nudge.
+      if (pendingAsrFinalTimer) {
+        clearTimeout(pendingAsrFinalTimer);
+        pendingAsrFinalTimer = null;
+      }
+      clearSpeechStartHold();
+      pendingAsrFinalText = pendingText;
+      pendingAsrFinalStartedAt = Date.now();
+      pendingAsrFinalLastChangedAt = pendingAsrFinalStartedAt;
+      sendAsrInterim(pendingText);
+    } else {
+      schedulePendingAsrFinal(pendingText, `retracted turn (${reason})`);
+    }
+    return true;
+  }
+
+  /** After [WAIT]: if the candidate stays silent, commit the held fragment for one gentle prompt. */
+  function armWaitNudge(opts: { keepStart?: boolean } = {}) {
+    const startedAt = opts.keepStart && waitNudgeStartedAt ? waitNudgeStartedAt : Date.now();
+    clearWaitNudge();
+    waitNudgeStartedAt = startedAt;
+    waitNudgeTimer = setTimeout(() => {
+      waitNudgeTimer = null;
+      if (interviewDone || endingInterview || isTransitioning) return;
+      const text = pendingAsrFinalText.trim();
+      // Speech resumed in the meantime: the normal commit path owns the turn now.
+      if (!text || pendingAsrFinalTimer || pendingHeldForSpeechStart) {
+        waitNudgeStartedAt = 0;
+        return;
+      }
+      // Another response is in progress (e.g. typed chat): the held fragment still needs a way out.
+      if (generatingResponse || ttsSpeaking) {
+        armWaitNudge({ keepStart: true });
+        return;
+      }
+      const waitedMs = Date.now() - startedAt;
+      if (
+        Date.now() - lastUserAudioActivityAt < ASR_ACTIVE_SPEECH_HOLD_MS &&
+        waitedMs < NON_SEED_WAIT_NUDGE_MAX_MS
+      ) {
+        armWaitNudge({ keepStart: true });
+        return;
+      }
+      clearPendingAsrFinal();
+      log.info(`Candidate silent ${NON_SEED_WAIT_NUDGE_MS}ms after unfinished thought — nudging: "${text.slice(0, 80)}"`);
+      if (browserWs.readyState === WebSocket.OPEN) {
+        browserWs.send(JSON.stringify({ type: "asr_ended", ...ASR_TRANSCRIPT_METADATA, text }));
+      }
+      preserveAsrOnReopen = false;
+      handleUserUtterance(text, { allowRecentReplay: true, nudge: true }).catch(log.error);
+    }, NON_SEED_WAIT_NUDGE_MS);
+  }
+
+  function sendKeepAliveSilence() {
+    if (!asrAlive || !asrWs || asrWs.readyState !== WebSocket.OPEN) return;
+    // Silence frames spliced into live speech can split a provider utterance mid-sentence.
+    if (ASR_PROVIDER !== "seed" && Date.now() - lastRealAudioForwardedAt < KEEPALIVE_SKIP_AFTER_AUDIO_MS) return;
+    asrWs.sendAudio(Buffer.alloc(3200));
   }
 
   // ── TTS helpers ────────────────────────────────────────────────
@@ -1733,6 +2044,7 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
     const utteranceId = randomUUID();
     ttsAbortController = abortController;
     ttsSpeaking = true;
+    currentTtsText = text;
 
     const ttsOpts = getTtsOptions(ctx.language);
     const auth = getTtsAuth();
@@ -1820,6 +2132,7 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
     }
 
     ttsSpeaking = false;
+    if (ttsAbortController === abortController || !ttsAbortController) currentTtsText = "";
     if (ttsAbortController === abortController) {
       ttsAbortController = null;
     }
@@ -2041,6 +2354,12 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
     return agentCtx;
   }
 
+  function abortedResponseError(): Error {
+    const err = new Error("Response generation aborted");
+    err.name = "AbortError";
+    return err;
+  }
+
   function getMaxTokensForQuestion(type: string): number {
     switch (type) {
       case "CODING":
@@ -2055,11 +2374,22 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
     }
   }
 
-  async function generateControlledResponse(opts?: { forceSkip?: boolean }): Promise<string> {
+  async function generateControlledResponse(opts?: {
+    forceSkip?: boolean;
+    /** Aborts the LLM request when the candidate resumes before the reply is spoken. */
+    signal?: AbortSignal;
+    /** One gentle prompt after the candidate went silent mid-thought (non-Seed). */
+    nudge?: boolean;
+    /** The turn can be retracted, so a [WAIT] reply has somewhere to go (non-Seed). */
+    allowWait?: boolean;
+  }): Promise<string> {
     const forceSkip = opts?.forceSkip ?? false;
+    const nudge = ASR_PROVIDER !== "seed" && !!opts?.nudge;
+    const waitToken = ASR_PROVIDER !== "seed" && !nudge && !forceSkip && !!opts?.allowWait ? WAIT_TOKEN : undefined;
     const currentQ = sortedQuestions[currentQuestionIndex];
     const history = PROMPTS.formatHistory(questionTranscript, isZh);
     const agentCtx = await buildAgentContext();
+    if (opts?.signal?.aborted) throw abortedResponseError();
     const latestAnsweredExchange = getLatestAnsweredExchange();
 
     const qOpts = currentQ.options as { options: string[]; allowMultiple?: boolean } | null | undefined;
@@ -2071,9 +2401,9 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
       const labels = qOpts.options.map((o, i) => `${String.fromCharCode(65 + i)}. ${o}`).join(", ");
       choiceInstruction = bt(isZh, PROMPTS.choiceInstruction.multipleChoice(labels));
     } else if (currentQ.type === "CODING") {
-      choiceInstruction = bt(isZh, PROMPTS.choiceInstruction.coding(NEXT_TOKEN, PREV_TOKEN));
+      choiceInstruction = bt(isZh, PROMPTS.choiceInstruction.coding(NEXT_TOKEN, PREV_TOKEN, waitToken));
     } else if (currentQ.type === "WHITEBOARD") {
-      choiceInstruction = bt(isZh, PROMPTS.choiceInstruction.whiteboard(NEXT_TOKEN, PREV_TOKEN));
+      choiceInstruction = bt(isZh, PROMPTS.choiceInstruction.whiteboard(NEXT_TOKEN, PREV_TOKEN, waitToken));
     } else if (currentQ.type === "RESEARCH") {
       choiceInstruction = bt(isZh, PROMPTS.choiceInstruction.research(NEXT_TOKEN, PREV_TOKEN));
     }
@@ -2082,6 +2412,7 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
     const followUpsDone = countFollowUpsSpent({
       transcript: questionTranscript,
       userTurns: userTurnsOnCurrentQ,
+      ignoreAcknowledgements: ASR_PROVIDER !== "seed",
     });
     const turnsLeft = effectiveMaxFollowUps - followUpsDone;
     const hasAnswered = hasAnsweredCurrentQuestion({
@@ -2099,6 +2430,8 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
     if (forceSkip) {
       followUpInstruction = bt(isZh, PROMPTS.followUp.skipOverride(NEXT_TOKEN, followBudgetCtx));
       choiceInstruction = "";
+    } else if (nudge) {
+      followUpInstruction = bt(isZh, PROMPTS.followUp.nudge(NEXT_TOKEN));
     } else if (lastResponseWasCorrection) {
       followUpInstruction = isZh
         ? `等待受访者回应你的纠正。不要加 ${NEXT_TOKEN}。`
@@ -2118,6 +2451,7 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
     }
     const mustAdvanceForFollowUpLimit =
       !forceSkip &&
+      !nudge &&
       !lastResponseWasCorrection &&
       !isCodingOrWhiteboard &&
       hasAnswered &&
@@ -2151,6 +2485,7 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
       forceLanguage: isHindiLanguage(ctx.language) ? undefined
         : userLangSamples.length > 0 ? (isZh ? "zh" : "en") : undefined,
       isLastQuestion: followBudgetCtx.isLastQuestion,
+      waitToken,
     };
 
     const basePrompt = bt(isZh, isCodingOrWhiteboard
@@ -2160,7 +2495,9 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
 
     const maxTokens = getMaxTokensForQuestion(currentQ.type);
     const startMs = Date.now();
-    let response = await callRelayLLM(prompt, maxTokens);
+    let response = await callRelayLLM(prompt, maxTokens, opts?.signal);
+    // A reply nobody will hear must not touch correction / repetition state.
+    if (opts?.signal?.aborted) throw abortedResponseError();
 
     response = response.replace(/^(追问型|结束型|FOLLOW[- ]?UP|WRAP[- ]?UP)\s*[:：]\s*/i, "").trim();
 
@@ -2200,6 +2537,29 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
       }
     }
 
+    if (ASR_PROVIDER !== "seed" && !waitToken && response.includes(WAIT_TOKEN)) {
+      // [WAIT] is only offered on an ordinary turn; a nudge or skip must say something.
+      response = response.replace(WAIT_TOKEN, "").trim();
+    }
+    if (ASR_PROVIDER !== "seed" && !forceSkip && response.includes(NEXT_TOKEN)) {
+      const latestUserText = [...questionTranscript].reverse().find((e) => e.role === "user")?.text ?? "";
+      const tail = classifyAsrTurnTail(latestUserText);
+      if (tail === "incomplete" || tail === "filler_only") {
+        // Once per question at most: a second unfinished-sounding answer at the limit advances, so a
+        // misjudged tail cannot stall the question.
+        if (turnBudgetFinalized.changed && waitToken && forcedNextDeferredForQuestion !== currentQuestionIndex) {
+          log.info(`Forced [NEXT] replaced by [WAIT] — latest user text is ${tail}`);
+          forcedNextDeferredForQuestion = currentQuestionIndex;
+          response = WAIT_TOKEN;
+        } else if (turnBudgetFinalized.changed) {
+          log.info(`Keeping forced [NEXT] — already waited once on this question (latest user text is ${tail})`);
+        } else {
+          log.info(`Stripped [NEXT] — latest user text is ${tail}`);
+          response = response.replace(NEXT_TOKEN, "").trim();
+        }
+      }
+    }
+
     if (forceSkip && !response.includes(NEXT_TOKEN)) {
       log.info("Force-adding [NEXT] — user explicitly asked to skip");
       response = response.trimEnd() + " " + NEXT_TOKEN;
@@ -2211,7 +2571,7 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
     }
 
     const spokenResponse = response.replace(NEXT_TOKEN, "").replace(PREV_TOKEN, "").trim();
-    if (spokenResponse) {
+    if (spokenResponse && !(waitToken && response.includes(WAIT_TOKEN))) {
       recentAgentResponses.push(spokenResponse);
       if (recentAgentResponses.length > 5) recentAgentResponses.shift();
     }
@@ -2550,7 +2910,13 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
 
   async function handleUserUtterance(
     userText: string,
-    options?: { allowRecentReplay?: boolean },
+    options?: {
+      allowRecentReplay?: boolean;
+      /** Generate one gentle prompt for a fragment the candidate trailed off on (non-Seed). */
+      nudge?: boolean;
+      /** Typed chat input is final as sent; never retract it into later speech. */
+      retractable?: boolean;
+    },
   ) {
     if (!userText || isTransitioning || interviewDone) return;
 
@@ -2617,6 +2983,8 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
 
       updateUserLanguage(userText);
       const retryingPendingUserTurn = retryingPendingUserTurnCandidate;
+      const recentFinalsBefore = recentAcceptedUserFinals.map((entry) => ({ ...entry }));
+      const correctionBefore = lastResponseWasCorrection;
       if (retryingPendingUserTurn) {
         log.info(`Retrying response for pending USER final: "${userText.slice(0, 72)}..."`);
       } else {
@@ -2644,7 +3012,7 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
         return;
       }
 
-      const userWantsSkip = isUserSkipRequest(userText);
+      const userWantsSkip = isUserSkipRequest(userText, { legacyPatterns: ASR_PROVIDER === "seed" });
       if (userWantsSkip) log.info(`User skip intent detected: "${userText.slice(0, 80)}"`);
 
       // Suppress ASR result processing during the response cycle.
@@ -2656,10 +3024,42 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
         browserWs.send(JSON.stringify({ type: "interrupt" }));
       }
 
-      try {
-        const response = await generateControlledResponse({ forceSkip: userWantsSkip });
+      const responseAbort = new AbortController();
+      const turnRecord = ASR_PROVIDER !== "seed" && !retryingPendingUserTurn && options?.retractable !== false
+        ? {
+          text: userText,
+          abort: responseAbort,
+          ttsStarted: false,
+          ttsStartedAt: 0,
+          recentFinalsBefore,
+          agentResponsesBefore: [...recentAgentResponses],
+          correctionBefore,
+        }
+        : null;
+      inflightUserTurn = turnRecord;
 
+      try {
+        const response = await generateControlledResponse({
+          forceSkip: userWantsSkip,
+          signal: responseAbort.signal,
+          nudge: options?.nudge,
+          allowWait: turnRecord !== null,
+        });
+
+        // The candidate resumed while this was generating: their turn was merged back into the
+        // pending speech, so this reply answers a fragment and must not be spoken.
+        if (responseAbort.signal.aborted) return;
         if (!response || browserWs.readyState !== WebSocket.OPEN) return;
+
+        if (ASR_PROVIDER !== "seed" && response.includes(WAIT_TOKEN)) {
+          log.info(`Model chose [WAIT] — candidate not finished: "${userText.slice(0, 80)}"`);
+          // [WAIT] is only offered when turnRecord exists (allowWait), so the turn can be taken back.
+          const retracted = retractInflightUserTurn("[WAIT]", { armCommitTimer: false });
+          const qType = sortedQuestions[currentQuestionIndex]?.type;
+          // Coding/whiteboard candidates work in silence; never nag them after a pause.
+          if (retracted && qType !== "CODING" && qType !== "WHITEBOARD") armWaitNudge();
+          return;
+        }
 
         let shouldTransition = response.includes(NEXT_TOKEN);
         let shouldGoPrev = response.includes(PREV_TOKEN);
@@ -2695,6 +3095,10 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
 
         if (spokenText) {
           log.info("Sent controlled response via TTS");
+          if (turnRecord && inflightUserTurn === turnRecord) {
+            turnRecord.ttsStarted = true;
+            turnRecord.ttsStartedAt = Date.now();
+          }
           await speakAndHandle(spokenText, {
             pendingTransition: shouldTransition,
             pendingPrevTransition: shouldGoPrev && currentQuestionIndex > 0,
@@ -2709,8 +3113,13 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
           scheduleWhiteboardFollowUp();
         }
       } catch (err) {
-        log.error("Response generation failed:", err);
+        if (responseAbort.signal.aborted || (err as { name?: string } | null)?.name === "AbortError") {
+          log.info("Response generation aborted — candidate resumed speaking");
+        } else {
+          log.error("Response generation failed:", err);
+        }
       } finally {
+        if (inflightUserTurn === turnRecord) inflightUserTurn = null;
         generatingResponse = false;
         if (
           !interviewDone &&
@@ -2770,6 +3179,29 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
     log.info("ASR disconnected (intentional)");
   }
 
+  /**
+   * Non-Seed: a final deferred during suppression belongs to the speech being finalized now, not to
+   * a later turn of its own. Fold it into the pending prefix unless the live transcript has it.
+   */
+  function mergeDeferredUtteranceIntoPending() {
+    const deferred = pendingUserUtteranceWhileSuppressed.trim();
+    pendingUserUtteranceWhileSuppressed = "";
+    if (!deferred) return;
+    const deferredKey = normalizeUserUtteranceKey(deferred);
+    const liveTail = asrSession.lastEmittedText.trim();
+    if (
+      normalizeUserUtteranceKey(liveTail).includes(deferredKey) ||
+      normalizeUserUtteranceKey(pendingAsrFinalText).includes(deferredKey) ||
+      looksLikeAssistantPlaybackEcho(deferred, questionTranscript) ||
+      isDuplicateUserFinal(deferred)
+    ) {
+      return;
+    }
+    pendingAsrFinalPrefix = combineAsrSessionText(pendingAsrFinalPrefix, deferred, true);
+    log.info(`Deferred user speech merged into pending turn: "${deferred.slice(0, 72)}"`);
+    schedulePendingAsrFinal(pendingTextForSessionUpdate(liveTail), "deferred merge");
+  }
+
   /** Reconnect ASR after response cycle so accumulated echo text is cleared. */
   async function reopenAsr() {
     if (
@@ -2783,6 +3215,7 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
     // Cancelling TTS must not reset Qwen in the middle of the user's interruption.
     if (preserveAsrOnReopen && asrAlive && asrWs?.readyState === WebSocket.OPEN) {
       suppressAsrResults = false;
+      if (ASR_PROVIDER !== "seed") mergeDeferredUtteranceIntoPending();
       log.info("Preserving ASR while interrupted user speech is being finalized");
       return;
     }
@@ -2797,10 +3230,7 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
         return;
       }
       if (!keepAliveInterval) {
-        keepAliveInterval = setInterval(() => {
-          if (!asrAlive || !asrWs || asrWs.readyState !== WebSocket.OPEN) return;
-          asrWs.sendAudio(Buffer.alloc(3200));
-        }, 5000);
+        keepAliveInterval = setInterval(sendKeepAliveSilence, 5000);
       }
       // Only clear suppression if no new response cycle is running
       if (!generatingResponse) {
@@ -2822,13 +3252,26 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
           isZh,
         )
       ) {
-        log.info(`ASR suppression flush — deferred user: "${flushed.slice(0, 72)}..."`);
-        browserWs.send(JSON.stringify({
-          type: "asr", ...ASR_TRANSCRIPT_METADATA,
-          data: { results: [{ text: flushed, definite: true }] },
-        }));
-        browserWs.send(JSON.stringify({ type: "asr_ended", ...ASR_TRANSCRIPT_METADATA, text: flushed }));
-        await handleUserUtterance(flushed);
+        if (ASR_PROVIDER !== "seed") {
+          // Non-Seed: a word deferred during playback ("Just.", "Umm.") is usually the start of an
+          // answer. Route it through the pending path (coalesce window, filler drop, speech-start
+          // hold) instead of committing it as a turn of its own.
+          if (classifyAsrTurnTail(flushed) === "filler_only") {
+            log.info(`ASR suppression flush dropped — filler only: "${flushed.slice(0, 72)}"`);
+          } else {
+            pendingAsrFinalPrefix = combineAsrSessionText(pendingAsrFinalText || pendingAsrFinalPrefix, flushed, true);
+            log.info(`ASR suppression flush — deferred user kept pending: "${flushed.slice(0, 72)}"`);
+            schedulePendingAsrFinal(pendingTextForSessionUpdate(""), "deferred during playback");
+          }
+        } else {
+          log.info(`ASR suppression flush — deferred user: "${flushed.slice(0, 72)}..."`);
+          browserWs.send(JSON.stringify({
+            type: "asr", ...ASR_TRANSCRIPT_METADATA,
+            data: { results: [{ text: flushed, definite: true }] },
+          }));
+          browserWs.send(JSON.stringify({ type: "asr_ended", ...ASR_TRANSCRIPT_METADATA, text: flushed }));
+          await handleUserUtterance(flushed);
+        }
       } else if (flushed && isDuplicateUserFinal(flushed)) {
         log.info(
           `ASR suppression flush skipped — duplicate USER final (already answered): "${flushed.slice(0, 72)}..."`,
@@ -2901,7 +3344,7 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
       resultType: "full",
       enablePunc: true,
       enableDdc: true,
-      endWindowSize: ASR_END_WINDOW_MS,
+      endWindowSize: ASR_PROVIDER === "sarvam" ? SARVAM_ASR_SILENCE_MS : ASR_END_WINDOW_MS,
       forceToSpeechTime: ASR_FORCE_SPEECH_MS,
       enableNonstream: true,
       ssdVersion: "200",
@@ -2937,6 +3380,12 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
         }
 
         if (interviewDone) return;
+
+        // Voice activity without words: hold a pending turn open, never a barge-in.
+        if (resp.speechStart) {
+          if (ASR_PROVIDER !== "seed") handleProviderSpeechStart();
+          return;
+        }
 
         // Volcengine resends the whole session transcript on every packet, so derive the one
         // uncommitted update it represents instead of replaying each finished segment.
@@ -2976,10 +3425,17 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
           definite,
           ttsSpeaking,
           endingInterview,
-        }) : ttsSpeaking && !endingInterview && isQwenBargeInCandidate(text, definite);
+        }) : ttsSpeaking && !endingInterview && isQwenBargeInCandidate(text, definite)
+          // Sarvam: speaker echo of the reply, a lone filler or a single stray word must not stop playback.
+          && (ASR_PROVIDER !== "sarvam" || isConfirmedBargeIn(text, currentTtsText));
         if (bargeIn) {
           log.info(`Barge-in detected via ASR (${definite ? "final" : "interim"}: "${text.slice(0, 40)}") — cancelling TTS`);
-          if (!definite) holdBargeInInterim(text);
+          // The interrupted reply answered a fragment: take that turn back so the fragment and this
+          // speech become one answer instead of two turns that each draw a reply.
+          const retracted = ASR_PROVIDER !== "seed"
+            && retractInflightUserTurn("barge-in", { allowDuringTts: true });
+          if (retracted) preserveAsrOnReopen = true;
+          else if (!definite) holdBargeInInterim(text);
           else preserveAsrOnReopen = true;
           cancelTts();
           suppressAsrResults = false;
@@ -2987,8 +3443,23 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
           if (browserWs.readyState === WebSocket.OPEN) {
             browserWs.send(JSON.stringify({ type: "interrupt" }));
           }
-          if (definite) schedulePendingAsrFinal(pendingTextForSessionUpdate(text), "barge-in definite");
+          if (definite || retracted) {
+            schedulePendingAsrFinal(pendingTextForSessionUpdate(text), definite ? "barge-in definite" : "barge-in merged");
+          }
           return;
+        }
+
+        // Non-Seed: the candidate resumed before the reply to their last turn started playing.
+        // Abort that reply and merge the turn with the new speech.
+        if (
+          ASR_PROVIDER !== "seed" &&
+          suppressAsrResults &&
+          !ttsSpeaking &&
+          text.trim().length >= 2 &&
+          inflightUserTurn &&
+          !inflightUserTurn.ttsStarted
+        ) {
+          retractInflightUserTurn(definite ? "candidate resumed (final)" : "candidate resumed");
         }
 
         if (heldBargeInInterimText && text.trim()) {
@@ -3076,6 +3547,7 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
           // Speech resumed after an endpoint (a short pause mid-answer): keep the turn open
           // and push the commit out so the rest of the sentence lands in the same turn.
           if (pendingAsrFinalText) {
+            clearWaitNudge();
             // Only real growth restarts the quiet clock. `definite` can flip back to false with the
             // wording unchanged, and treating that as new speech re-armed the timer indefinitely,
             // which also hid the stuck-text and max-hold safety valves that key off this timestamp.
@@ -3084,6 +3556,11 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
               !== normalizeUserUtteranceKey(pendingText);
             pendingAsrFinalText = pendingText;
             if (grew) pendingAsrFinalLastChangedAt = Date.now();
+            if (pendingHeldForSpeechStart) {
+              // Commit stays paused until the next final (or the safety hold expires).
+              log.info(`ASR continuation merged (held for speech): "${pendingText.slice(0, 80)}"`);
+              return;
+            }
             if (pendingAsrFinalTimer) {
               clearTimeout(pendingAsrFinalTimer);
             }
@@ -3177,10 +3654,7 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
         await connectAsr();
 
         if (!keepAliveInterval) {
-          keepAliveInterval = setInterval(() => {
-            if (!asrAlive || !asrWs || asrWs.readyState !== WebSocket.OPEN) return;
-            asrWs.sendAudio(Buffer.alloc(3200));
-          }, 5000);
+          keepAliveInterval = setInterval(sendKeepAliveSilence, 5000);
         }
 
         browserWs.send(JSON.stringify({ type: "session_reconnected" }));
@@ -3257,9 +3731,12 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
           return;
         }
         asrWs.sendAudio(pcm);
+        lastRealAudioForwardedAt = Date.now();
       } else if (msg.type === "barge_in") {
         if (ttsSpeaking || generatingResponse) {
           log.info("Client barge-in signal received — cancelling TTS");
+          // Abort an in-flight generation too, and merge the turn it answered with what follows.
+          if (ASR_PROVIDER !== "seed") retractInflightUserTurn("client barge-in", { allowDuringTts: true });
           if (ASR_PROVIDER !== "seed") preserveAsrOnReopen = true;
           cancelTts();
           suppressAsrResults = false;
@@ -3297,7 +3774,7 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
             text: userText,
             ...(source === "chat" ? { source: "chat" } : {}),
           }));
-          handleUserUtterance(userText).catch(log.error);
+          handleUserUtterance(userText, { retractable: false }).catch(log.error);
           log.info(`Text input${source ? ` (${source})` : ""}: "${userText.slice(0, 60)}..."`);
         }
       } else if (msg.type === "next_question") {
@@ -3361,8 +3838,5 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
 
   // ── Keep-alive: send silence periodically for ASR ──────────────
 
-  keepAliveInterval = setInterval(() => {
-    if (!asrAlive || !asrWs || asrWs.readyState !== WebSocket.OPEN) return;
-    asrWs.sendAudio(Buffer.alloc(3200));
-  }, 5000);
+  keepAliveInterval = setInterval(sendKeepAliveSilence, 5000);
 }

@@ -77,7 +77,7 @@ test("interview languages map to Sarvam codes; Hindi uses codemix", () => {
 
 test("Sarvam transcripts become cumulative utterances; late partials never reopen a final", () => {
   const state = createSarvamAsrState();
-  assert.equal(parseSarvamAsrResponse(state, { event: "vad.speech_start", utterance_idx: 0 }), null);
+  assert.deepEqual(parseSarvamAsrResponse(state, { event: "vad.speech_start", utterance_idx: 0 }), { messageType: 9, speechStart: true });
   let r = parseSarvamAsrResponse(state, { event: "transcript.partial", utterance_idx: 0, text: "मेरा नाम" });
   assert.deepEqual(r?.utterances, [{ text: "मेरा नाम", definite: false }]);
   r = parseSarvamAsrResponse(state, { event: "transcript.final", utterance_idx: 0, text: "मेरा नाम Asha है" });

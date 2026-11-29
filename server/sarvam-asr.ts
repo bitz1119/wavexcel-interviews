@@ -97,7 +97,8 @@ export function parseSarvamAsrResponse(state: SarvamAsrState, event: SarvamAsrEv
   const idx = typeof event.utterance_idx === "number" ? event.utterance_idx : undefined;
   if (event.event === "vad.speech_start") {
     if (idx != null && !state.utterances.has(idx)) state.utterances.set(idx, { text: "", definite: false });
-    return null;
+    // Surfaced without text so the relay can hold a pending turn while the candidate resumes.
+    return { messageType: 9, speechStart: true };
   }
   const final = event.event === "transcript.final";
   const partial = event.event === "transcript.partial";

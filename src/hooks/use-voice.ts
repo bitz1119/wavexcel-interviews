@@ -1012,6 +1012,29 @@ export function useVoice({
           setState((s) => ({ ...s, userTranscript: "", aiTranscript: "", isProcessing: true }));
           break;
 
+        case "user_turn_retracted": {
+          // The relay took back a committed fragment to merge it with the speech that followed;
+          // the merged turn arrives later as its own asr_ended. Drop the unsaved fragment here.
+          clearResponseWatchdog();
+          const retractedText =
+            typeof msg.text === "string" ? msg.text.replace(/\s+/g, " ").trim().toLowerCase() : "";
+          const tracked = trackedMessagesRef.current;
+          const last = tracked[tracked.length - 1];
+          if (
+            retractedText &&
+            last?.role === "user" &&
+            tracked.length > savedMessageCountRef.current &&
+            last.content.replace(/\s+/g, " ").trim().toLowerCase() === retractedText
+          ) {
+            tracked.pop();
+          }
+          if (lastFinalUserTranscriptRef.current?.text === retractedText) {
+            lastFinalUserTranscriptRef.current = null;
+          }
+          setState((s) => ({ ...s, isProcessing: false }));
+          break;
+        }
+
         case "chat": {
           const text = extractText(msg.data);
           if (text) {
