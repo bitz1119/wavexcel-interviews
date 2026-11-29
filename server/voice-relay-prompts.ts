@@ -46,6 +46,11 @@ export interface ResponsePromptParams {
   latestParticipantAnswer?: string;
   forceLanguage?: string;
   isLastQuestion?: boolean;
+  /**
+   * When set (non-Seed ASR), the model answers an unfinished fragment, filler or thinking phrase
+   * with exactly this token instead of speaking, and the relay keeps listening.
+   */
+  waitToken?: string;
 }
 
 /** For follow-up budget lines: mid-interview vs last question use different closing language */
@@ -75,6 +80,15 @@ export function lastQuestionNotice(p: ResponsePromptParams): BiText {
   return {
     zh: `\n**这是最后一道题（第${p.qNum}题，共${p.totalQs}题），后面没有任何问题了。** 收尾这道题时，绝对不要说"进入下一个问题""下一部分""接下来我们聊聊"这类话——没有下一题了。只需简短承接对方最后一点即可。${p.nextToken} 仍然表示"这道题结束了"，系统随后会自动询问对方还有什么要补充的，并说结束语；所以你自己不要说完整的告别语（如"感谢你今天的参与，再见"）。\n`,
     en: `\n**This is the FINAL question (${p.qNum} of ${p.totalQs}) — nothing follows it.** When you close this topic, do NOT say things like "let's move on to the next question", "on to the next part of our discussion", or "next topic", because there is no next question. Just briefly acknowledge their last point. ${p.nextToken} still means "this question is done": the system then asks whether they have anything to add and delivers the closing, so do NOT say the full goodbye yourself (e.g. "thank you for your time today, goodbye").\n`,
+  };
+}
+
+/** The [WAIT] contract, shown only when the relay supports holding the turn open. */
+export function waitInstruction(waitToken?: string): BiText {
+  if (!waitToken) return { zh: "", en: "" };
+  return {
+    zh: `\n**仍在说话时不要接话**：语音识别会把受访者思考时的停顿切成一段段文字。如果受访者最新的发言明显没说完（句子停在"和""所以""的""就是""basically"之类的连接词上），只有语气词（"嗯""呃""matlab"），或是思考用语（"让我想想""等一下""ek minute""sochne do"），你必须只输出 ${waitToken}，不要输出任何其他内容——系统会继续听。不要用"慢慢来""不着急"之类的话去填补对方的停顿。\n`,
+    en: `\n**Do not talk over an unfinished thought**: speech recognition cuts the participant's thinking pauses into separate pieces of text, and adds a period to every piece. If the participant's latest text is clearly unfinished (it stops on a connector or filler such as "and", "so", "of", "is", "basically", "like"), is only filler ("um", "hmm", "matlab", "haan"), or is a thinking phrase ("let me think", "one sec", "ek minute", "sochne do"), output exactly ${waitToken} and nothing else — the system will keep listening. Never fill their pause with "take your time", "no rush" or similar encouragement.\n`,
   };
 }
 
@@ -207,13 +221,19 @@ export const PROMPTS = {
         en: `\nThis is a MULTIPLE-CHOICE question with options: ${labels}. The participant may select one or more options. Make sure they both select their option(s) AND explain their reasoning before moving on.`,
       };
     },
-    coding(nextToken: string, prevToken: string): BiText {
+    coding(nextToken: string, prevToken: string, waitToken?: string): BiText {
+      const thinkingZh = waitToken
+        ? `3. 受访者在自言自语、念代码、或只是发出思考的声音（如"嗯..."、"让我想想"），或话没说完 → 只输出 ${waitToken}。**绝对不加 ${nextToken}**`
+        : `3. 受访者在自言自语、念代码、或只是发出思考的声音（如"嗯..."、"让我想想"） → 只用非常简短的回复（如"好的，继续"）。**绝对不加 ${nextToken}**`;
+      const thinkingEn = waitToken
+        ? `3. They are talking to THEMSELVES (thinking aloud, reading code, "hmm" sounds) or trailed off mid-sentence → Output exactly ${waitToken}. **NEVER add ${nextToken}**`
+        : `3. They are talking to THEMSELVES (thinking aloud, reading code, "hmm" sounds) → Brief encouragement only. **NEVER add ${nextToken}**`;
       return {
         zh: `\n这是一道【编程题】。受访者正在使用代码编辑器编写代码。
 请根据受访者最新的发言内容判断属于以下哪种情况，并严格按对应方式回复：
 1. 受访者在向你提问或跟你对话（如问你问题、打招呼、确认你是否在听、讨论解题思路等）→ 正常回应。**绝对不加 ${nextToken}**
 2. 受访者说"写完了"/"做好了"/"完成了"等表示完成编码 → 请他们解释解题思路、时间/空间复杂度以及可能的优化方案。**绝对不加 ${nextToken}**（你需要等他们解释完）
-3. 受访者在自言自语、念代码、或只是发出思考的声音（如"嗯..."、"让我想想"） → 只用非常简短的回复（如"好的，继续"）。**绝对不加 ${nextToken}**
+${thinkingZh}
 4. 受访者明确说不会做/要放弃/要跳过/要结束（如"不会"、"跳过"、"下一题"、"结束吧"） → 简短鼓励后加上 ${nextToken}
 5. 你之前已经问过解题思路，对方也已经解释完毕，讨论自然结束 → 简短感谢后加上 ${nextToken}
 6. 受访者明确要求回到上一个问题（如"上一题"、"回到上一个问题"、"我想回去改一下"） → 简短确认后加上 ${prevToken}
@@ -222,20 +242,26 @@ export const PROMPTS = {
 Determine which category the participant's latest utterance falls into and respond accordingly:
 1. They are talking TO YOU (asking a question, greeting you, discussing their approach, etc.) → Respond naturally. **NEVER add ${nextToken}**
 2. They indicate they are DONE coding (e.g. "I'm done", "finished") → Ask about their approach, time/space complexity, and improvements. **NEVER add ${nextToken}** (wait for them to explain first)
-3. They are talking to THEMSELVES (thinking aloud, reading code, "hmm" sounds) → Brief encouragement only. **NEVER add ${nextToken}**
+${thinkingEn}
 4. They explicitly want to SKIP or QUIT (e.g. "I can't do this", "skip", "next question", "let's move on") → Brief encouragement, then add ${nextToken}
 5. You already asked about their approach AND they finished explaining AND the discussion has naturally concluded → Brief acknowledgement, then add ${nextToken}
 6. They explicitly ask to GO BACK to the previous question (e.g. "previous question", "go back", "I want to revisit the last one") → Briefly acknowledge, then add ${prevToken}
 Note: ONLY categories 4 and 5 may include ${nextToken}. ONLY category 6 may include ${prevToken}. All others must NEVER include either token.`,
       };
     },
-    whiteboard(nextToken: string, prevToken: string): BiText {
+    whiteboard(nextToken: string, prevToken: string, waitToken?: string): BiText {
+      const thinkingZh = waitToken
+        ? `3. 受访者在自言自语或只是发出思考的声音（如"嗯..."、"让我想想"），或话没说完 → 只输出 ${waitToken}。**绝对不加 ${nextToken}**`
+        : `3. 受访者在自言自语或只是发出思考的声音（如"嗯..."、"让我想想"） → 只用非常简短的回复（如"好的，继续"）。**绝对不加 ${nextToken}**`;
+      const thinkingEn = waitToken
+        ? `3. They are talking to THEMSELVES (thinking aloud, "hmm" sounds) or trailed off mid-sentence → Output exactly ${waitToken}. **NEVER add ${nextToken}**`
+        : `3. They are talking to THEMSELVES (thinking aloud, "hmm" sounds) → Brief encouragement only. **NEVER add ${nextToken}**`;
       return {
         zh: `\n这是一道【白板题】。受访者正在使用白板来画出他们的答案。
 请根据受访者最新的发言内容判断属于以下哪种情况，并严格按对应方式回复：
 1. 受访者在向你提问或跟你对话（如问你问题、打招呼、确认你是否在听、讨论解题思路等）→ 正常回应。**绝对不加 ${nextToken}**
 2. 受访者说"画完了"/"做好了"/"完成了"等表示完成绘制 → 请他们解释所画的内容以及背后的思路。**绝对不加 ${nextToken}**（你需要等他们解释完）
-3. 受访者在自言自语或只是发出思考的声音（如"嗯..."、"让我想想"） → 只用非常简短的回复（如"好的，继续"）。**绝对不加 ${nextToken}**
+${thinkingZh}
 4. 受访者明确说不会做/要放弃/要跳过/要结束（如"不会"、"跳过"、"下一题"、"结束吧"） → 简短鼓励后加上 ${nextToken}
 5. 你之前已经问过思路，对方也已经解释完毕，讨论自然结束 → 简短感谢后加上 ${nextToken}
 6. 受访者明确要求回到上一个问题（如"上一题"、"回到上一个问题"、"我想回去改一下"） → 简短确认后加上 ${prevToken}
@@ -244,7 +270,7 @@ Note: ONLY categories 4 and 5 may include ${nextToken}. ONLY category 6 may incl
 Determine which category the participant's latest utterance falls into and respond accordingly:
 1. They are talking TO YOU (asking a question, greeting you, discussing their approach, etc.) → Respond naturally. **NEVER add ${nextToken}**
 2. They indicate they are DONE drawing (e.g. "I'm done", "finished") → Ask them to explain what they drew and the reasoning. **NEVER add ${nextToken}** (wait for them to explain first)
-3. They are talking to THEMSELVES (thinking aloud, "hmm" sounds) → Brief encouragement only. **NEVER add ${nextToken}**
+${thinkingEn}
 4. They explicitly want to SKIP or QUIT (e.g. "I can't do this", "skip", "next question", "let's move on") → Brief encouragement, then add ${nextToken}
 5. You already asked about their drawing AND they finished explaining AND the discussion has naturally concluded → Brief acknowledgement, then add ${nextToken}
 6. They explicitly ask to GO BACK to the previous question (e.g. "previous question", "go back", "I want to revisit the last one") → Briefly acknowledge, then add ${prevToken}
@@ -326,6 +352,13 @@ Important: when you are asking the participant to explain their approach (catego
         en: `You have up to ${turnsLeft} follow-ups remaining. Apply this follow-up budget only when the participant is actually answering the current question; if they are talking to you or asking a question, respond naturally first. Decide based on the answer content whether to probe further. If the answer is already thorough, acknowledge and append ${nextToken}.${noNext.en}`,
       };
     },
+    /** The participant stopped mid-thought and stayed silent; say one gentle line, nothing more. */
+    nudge(nextToken: string): BiText {
+      return {
+        zh: `受访者话说到一半就停下了，并且已经沉默了好几秒。请只说一句简短、温和的话帮助他继续（例如接住他最后说到的内容，或提出可以换个说法重复问题）。不要评价他的回答，不要连续提多个问题，不要加 ${nextToken}。`,
+        en: `The participant stopped mid-thought and has now been silent for several seconds. Say ONE short, gentle sentence that helps them continue — for example, pick up the last thing they said, or offer to rephrase the question. Do not evaluate the answer, do not stack several questions, and do NOT add ${nextToken}.`,
+      };
+    },
     /** The participant asked to skip; phrasing depends on whether anything follows. */
     skipOverride(nextToken: string, ctx: FollowUpBudgetContext): BiText {
       if (ctx.isLastQuestion) {
@@ -388,6 +421,13 @@ Important: when you are asking the participant to explain their approach (catego
       const guardZh = (p.correctionGuard || "") + (p.antiRepetition || "");
       const guardEn = (p.correctionGuard || "") + (p.antiRepetition || "");
       const lastQ = lastQuestionNotice(p);
+      const wait = waitInstruction(p.waitToken);
+      const selfTalkZh = p.waitToken
+        ? `- 受访者在自言自语、只发出语气词或话没说完时，只输出 ${p.waitToken}`
+        : "- 只有受访者在自言自语或只是发出简单语气词时，才用简短回复";
+      const selfTalkEn = p.waitToken
+        ? `- When the participant is talking to themselves, making filler sounds, or has not finished their sentence, output exactly ${p.waitToken}`
+        : "- Only use brief encouragement when the participant is clearly talking to themselves or making filler sounds";
       const langInstr = p.forceLanguage
         ? `\n**语言要求：你必须用${p.forceLanguage === "en" ? "英文" : "中文"}回复，无论问题是什么语言。** / **Language: You MUST respond in ${p.forceLanguage === "en" ? "English" : "Chinese"}, regardless of the question language.**\n`
         : "";
@@ -402,7 +442,7 @@ ${guardZh}
 请根据受访者最新的发言，生成一个回应。
 **首先判断受访者是否在跟你说话（问问题、打招呼、请求帮助、确认你是否在听等）。如果是，你必须直接回答他们的问题或请求，不能忽视。**
 直接输出你要说的话，不要加任何前缀、标签、引号或解释。
-
+${wait.zh}
 ${p.followUpInstruction}
 
 导航控制：
@@ -413,7 +453,7 @@ ${p.followUpInstruction}
 规则：
 - **最重要规则**：受访者在跟你说话时（问问题、请求帮助、打招呼），你必须正常回答，不能只说"好的，继续"或重复之前说过的话
 - 受访者的发言是问句或在跟你对话时，像正常面试官一样交流
-- 只有受访者在自言自语或只是发出简单语气词时，才用简短回复
+${selfTalkZh}
 - 如果你的回复包含问号"？"或任何提问，绝对不能加 ${p.nextToken}
 - 如果你的回复是在邀请对方继续补充（例如"你可以继续分享"、"我很想听更多"、"如果你愿意也可以补充"），即使没有问号，也绝对不能加 ${p.nextToken}
 - ${p.nextToken} 只能出现在不含任何问题的简短句末尾
@@ -431,7 +471,7 @@ ${guardEn}
 Generate a response to the participant's latest utterance.
 **First, determine if the participant is talking TO YOU (asking a question, requesting help, greeting, confirming you're listening). If so, you MUST directly answer their question or request — do NOT ignore it.**
 Output ONLY what you would say — no prefixes, labels, quotes, or explanations.
-
+${wait.en}
 ${p.followUpInstruction}
 
 Navigation control:
@@ -442,7 +482,7 @@ Navigation control:
 Rules:
 - **MOST IMPORTANT RULE**: When the participant is talking to you (asking questions, requesting help, greeting), you MUST respond to what they said — do NOT just say "OK, continue" or repeat something you already said
 - When the participant is talking to you or asking questions, respond as a normal interviewer would
-- Only use brief encouragement when the participant is clearly talking to themselves or making filler sounds
+${selfTalkEn}
 - If your reply contains a question mark "?" or any question, you MUST NOT include ${p.nextToken}
 - If your reply invites the participant to continue or share more (for example "feel free to continue", "I'd love to hear more", or "I would appreciate hearing about that"), you MUST NOT include ${p.nextToken} even if there is no question mark
 - ${p.nextToken} may ONLY appear at the end of a short statement with NO questions
@@ -479,6 +519,19 @@ Rules:
       const guardZh = (p.correctionGuard || "") + (p.antiRepetition || "");
       const guardEn = (p.correctionGuard || "") + (p.antiRepetition || "");
       const lastQ = lastQuestionNotice(p);
+      const wait = waitInstruction(p.waitToken);
+      const thinkingZh = p.waitToken
+        ? `- 如果对方话没说完、只有语气词或正在思考（如"让我想想"），只输出 ${p.waitToken}。只有当对方明确说自己卡住了、想不出来时，才简短回应一句。`
+        : "- 如果对方只是在思考、自言自语或表达卡住了，请短暂接住，并给他们继续回答的空间。";
+      const thinkingEn = p.waitToken
+        ? `- If the participant has not finished, is only using filler, or is thinking aloud ("let me think"), output exactly ${p.waitToken}. Only when they explicitly say they are stuck or cannot think of anything should you reply, in one short line.`
+        : "- If the participant is thinking aloud, speaking to themselves, or expressing that they are stuck, briefly acknowledge that and give them room to continue.";
+      const briefZh = p.waitToken
+        ? `- 如果对方给出了完整的回答并明确表示不想展开（如"就是喜欢"、"没有理由"、"不知道"、"我就知道这么多"等），不要继续追问，直接简短感谢并在末尾加上 ${p.nextToken}。没说完的片段或很短的停顿不是"不想展开"——这种情况输出 ${p.waitToken}`
+        : `- 如果对方的回答非常简短或明显不想展开（如"就是喜欢"、"没有理由"、"不知道"等），不要继续追问，直接简短感谢并在末尾加上 ${p.nextToken}`;
+      const briefEn = p.waitToken
+        ? `- If the participant gives a COMPLETE answer that clearly declines to elaborate (e.g. "just because", "no reason", "I don't know", "that's all I know"), do NOT keep pressing — briefly acknowledge and append ${p.nextToken}. A short or unfinished fragment is NOT a refusal to elaborate; output ${p.waitToken} for it`
+        : `- If the participant's answer is very brief or clearly shows they don't want to elaborate (e.g. "just because", "no reason", "I don't know"), do NOT keep pressing. Just briefly acknowledge and append ${p.nextToken}`;
       const langInstr = p.forceLanguage
         ? `\n**语言要求：你必须用${p.forceLanguage === "en" ? "英文" : "中文"}回复，无论问题是什么语言。** / **Language: You MUST respond in ${p.forceLanguage === "en" ? "English" : "Chinese"}, regardless of the question language.**\n`
         : "";
@@ -495,9 +548,9 @@ ${guardZh}
 在决定是否追问之前，先判断这次发言的真实意图：
 - 如果对方是在和你交流、问你问题、确认互动状态、打招呼、请求澄清或寻求帮助，请先自然回应这次发言（如"你好，我能听到你"），然后继续你们之前正在讨论的话题方向；不要把它当成当前面试题的简短回答，也不要因此追问"请展开"之类的问题，更不要从头开始重问原题。
 - 如果对方是在回答当前问题，请围绕当前问题判断是否需要追问、总结或进入下一题。
-- 如果对方只是在思考、自言自语或表达卡住了，请短暂接住，并给他们继续回答的空间。
+${thinkingZh}
 直接输出你要说的话，不要加任何前缀、标签、引号或解释。
-
+${wait.zh}
 ${p.followUpInstruction}
 
 导航控制：
@@ -508,7 +561,7 @@ ${p.followUpInstruction}
 规则：
 - 对话型/元沟通型发言不是"回答太短"。必须先回应它本身；只有在回应后需要把对方带回当前题目时，才轻轻提示继续回答。
 - 如果对方问的是和当前题目无关但和面试互动相关的问题（如"你能听到我吗"），要简短回答（如"能听到"），然后自然回到你们最近讨论的具体话题方向；除非对方明确要求导航，否则不要加 ${p.nextToken}。
-- 如果对方的回答非常简短或明显不想展开（如"就是喜欢"、"没有理由"、"不知道"等），不要继续追问，直接简短感谢并在末尾加上 ${p.nextToken}
+${briefZh}
 - 不要连续追问同一个角度。如果之前已经追问过但对方没有展开，简短感谢并加上 ${p.nextToken}
 - 如果你的回复包含问号"？"或任何提问，绝对不能加 ${p.nextToken}
 - 如果你的回复是在邀请对方继续补充（例如"你可以继续分享"、"我很想听更多"、"如果你愿意也可以补充"），即使没有问号，也绝对不能加 ${p.nextToken}
@@ -529,9 +582,9 @@ Generate a brief response (1-3 sentences) to the participant's latest utterance.
 Before deciding whether to probe, infer the intent of the latest utterance:
 - If the participant is talking to you, asking a question, checking the interaction state, greeting you, asking for clarification, or seeking help, respond naturally to that utterance first (e.g. "Yes, I can hear you"), then continue from the specific discussion topic you were on. Do not treat it as a short answer to the interview question, do not respond with a generic "please elaborate", and do NOT restart from the original question.
 - If the participant is answering the current question, evaluate that answer in the context of the current question and decide whether to probe, summarize, or move on.
-- If the participant is thinking aloud, speaking to themselves, or expressing that they are stuck, briefly acknowledge that and give them room to continue.
+${thinkingEn}
 Output ONLY what you would say — no prefixes, labels, quotes, or explanations.
-
+${wait.en}
 ${p.followUpInstruction}
 
 Navigation control:
@@ -542,7 +595,7 @@ Navigation control:
 Rules:
 - Conversation/meta utterances are not "too brief answers." Respond to the utterance itself first; only gently bridge back to the current question if that helps the participant continue.
 - If they ask about the interview interaction rather than the interview topic (e.g. "Can you hear me?"), answer briefly (e.g. "Yes, I can hear you"), then return to the specific discussion topic you were on most recently. Do not append ${p.nextToken} unless they clearly ask to navigate.
-- If the participant's answer is very brief or clearly shows they don't want to elaborate (e.g. "just because", "no reason", "I don't know"), do NOT keep pressing. Just briefly acknowledge and append ${p.nextToken}
+${briefEn}
 - Do NOT repeatedly ask about the same angle. If you already probed and the participant didn't elaborate, briefly acknowledge and append ${p.nextToken}
 - If your reply contains a question mark "?" or any question, you MUST NOT include ${p.nextToken}
 - If your reply invites the participant to continue or share more (for example "feel free to continue", "I'd love to hear more", or "I would appreciate hearing about that"), you MUST NOT include ${p.nextToken} even if there is no question mark

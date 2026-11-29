@@ -17,7 +17,12 @@ const CONTEXTUAL_END_PATTERNS = [
 
 const USER_END_PATTERNS = [...STRONG_END_PATTERNS, ...CONTEXTUAL_END_PATTERNS];
 
-const USER_SKIP_PATTERNS = [
+/**
+ * Pre-2026 skip patterns, kept verbatim for the Seed (Volc) path. The bare forms ("move on",
+ * "go to the next", "next question") fire inside ordinary answers such as "then we move on to the
+ * critical section", so other providers use USER_SKIP_PATTERNS below.
+ */
+const LEGACY_USER_SKIP_PATTERNS = [
   /(?:let'?s|please|can\s+(?:we|you))\s+(?:move\s+on|skip|proceed|go\s+to\s+(?:the\s+)?next)/i,
   /move\s+on(?:\s+to)?/i,
   /continue\s+to\s+(?:the\s+)?next/i,
@@ -30,6 +35,24 @@ const USER_SKIP_PATTERNS = [
   /(?:跳过|下一(?:个问题|题)|不做了|放弃了?|结束吧|请继续(?:下一|到下))/,
   /(?:我不会|不想做了|不想答了|过吧|换下一)/,
 ];
+
+/** Requests addressed to the interviewer; safe inside longer utterances. */
+const USER_SKIP_PATTERNS = [
+  /(?:let'?s|please|can\s+(?:we|you)|could\s+(?:we|you))\s+(?:just\s+)?(?:move\s+on|skip|proceed|go\s+(?:on\s+)?to\s+(?:the\s+)?next)/i,
+  /\bI(?:'d|\s+would)\s+(?:like|prefer)\s+to\s+(?:move\s+on|skip|go\s+to\s+the\s+next)/i,
+  /\bI\s+want\s+to\s+(?:move\s+on|skip|go\s+to\s+the\s+next)/i,
+  /(?:please|let'?s)\s+end(?:\s+(?:this|here|now))?\.?$/i,
+  /skip\s+(?:this|the)\s+(?:question|one|problem)/i,
+  /I\s+(?:give\s+up|want\s+to\s+skip|'?d\s+like\s+to\s+skip)/i,
+  /(?:跳过|下一(?:个问题|题)|不做了|放弃了?|结束吧|请继续(?:下一|到下))/,
+  /(?:我不会|不想做了|不想答了|过吧|换下一)/,
+  /(?:अगला\s+(?:सवाल|प्रश्न)|अगले\s+(?:सवाल|प्रश्न)\s+पर|skip\s+kar(?:o|te|ein|iye)|agle\s+(?:sawal|question)\s+pe)/i,
+];
+
+/** Bare imperatives ("Next question.", "Move on please") — only as a short standalone utterance. */
+const SHORT_UTTERANCE_SKIP_PATTERN =
+  /^(?:(?:ok(?:ay)?|so|yeah|alright|right|sorry|um+|uh+)[,\s]+)*(?:(?:the\s+)?next\s+(?:question|one)|move\s+on(?:\s+to\s+the\s+next(?:\s+(?:question|one))?)?|go\s+(?:on\s+)?to\s+the\s+next(?:\s+(?:question|one))?|skip(?:\s+(?:it|this))?|pass)(?:[,\s]+please)?[.!?\s]*$/i;
+const SHORT_UTTERANCE_SKIP_MAX_WORDS = 8;
 
 const REPLY_INVITES_MORE_PATTERNS_EN = [
   /\b(?:please|feel free to)\s+(?:share|continue|tell|describe|walk|talk|elaborate|expand|bring|mention|add|discuss|raise)\b/i,
@@ -84,9 +107,13 @@ function extractTrailingSentence(text: string): string {
   return trimmed;
 }
 
-export function isUserSkipRequest(text: string): boolean {
+export function isUserSkipRequest(text: string, options?: { legacyPatterns?: boolean }): boolean {
   if (isUserEndRequest(text)) return false;
-  return USER_SKIP_PATTERNS.some((pattern) => pattern.test(text));
+  if (options?.legacyPatterns) return LEGACY_USER_SKIP_PATTERNS.some((pattern) => pattern.test(text));
+  if (USER_SKIP_PATTERNS.some((pattern) => pattern.test(text))) return true;
+  const trimmed = text.trim();
+  return trimmed.split(/\s+/).filter(Boolean).length <= SHORT_UTTERANCE_SKIP_MAX_WORDS
+    && SHORT_UTTERANCE_SKIP_PATTERN.test(trimmed);
 }
 
 export function responseInvitesUserReply(text: string, isZh: boolean): boolean {
@@ -153,11 +180,19 @@ const MAX_UNANSWERED_TURNS_BEFORE_ADVANCE = 2;
  * fallback keeps a question from looping when playback keeps getting cut short.
  */
 export function countFollowUpsSpent(input: {
-  transcript: Array<{ role: "user" | "assistant" }>;
+  transcript: Array<{ role: "user" | "assistant"; text?: string }>;
   userTurns: number;
+  /** Do not charge lines that only acknowledge (no question, no invitation to reply). */
+  ignoreAcknowledgements?: boolean;
 }): number {
   const heard = input.transcript.reduce(
-    (count, entry) => (entry.role === "assistant" ? count + 1 : count),
+    (count, entry) => {
+      if (entry.role !== "assistant") return count;
+      if (input.ignoreAcknowledgements && entry.text != null && isAcknowledgementOnlyLine(entry.text)) {
+        return count;
+      }
+      return count + 1;
+    },
     0,
   );
   const rawExchanges = Math.max(0, input.userTurns - 1);
@@ -165,6 +200,23 @@ export function countFollowUpsSpent(input: {
     heard,
     Math.floor(rawExchanges / MAX_TURNS_PER_UNHEARD_FOLLOW_UP),
   );
+}
+
+/**
+ * An interviewer line that neither asks anything nor invites the participant to go on, e.g.
+ * "Got it, thanks." Such a line does not spend a follow-up.
+ */
+export function isAcknowledgementOnlyLine(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return true;
+  if (/[?？]/.test(trimmed)) return false;
+  if (responseInvitesUserReply(trimmed, false) || responseInvitesUserReply(trimmed, true)) return false;
+  // Imperative prompts without a question mark still ask for an answer.
+  if (/\b(?:tell me|walk me through|explain|describe|talk (?:me )?(?:through|about)|give me an? |share|elaborate|go ahead|continue)\b/i.test(trimmed)) {
+    return false;
+  }
+  if (/(?:说说|讲讲|介绍|解释|描述|继续|展开|बताइए|बताओ|बताएं|समझाइए)/.test(trimmed)) return false;
+  return true;
 }
 
 /** Enough substance to be an answer rather than a greeting, a mic check or a
@@ -968,6 +1020,208 @@ export function questionAwaitingSummary<T>(
 ): T | null {
   if (transcriptLength <= 0) return null;
   return questions[currentQuestionIndex] ?? null;
+}
+
+// ── Turn-end classification (non-Seed providers) ─────────────────────────
+
+export type AsrTurnTail = "ack" | "complete" | "incomplete" | "filler_only";
+
+/** Hesitation sounds and discourse fillers (Indian English, Hindi, Hinglish). */
+const TURN_FILLER_WORDS = new Set([
+  "um", "umm", "ummm", "uhm", "uh", "uhh", "uhhh", "hmm", "hmmm", "hm", "mm", "mmm", "erm", "er", "ah", "ahh",
+  "aa", "aaa", "aah", "eh", "matlab", "haan", "toh", "to", "so", "like", "basically", "actually", "well",
+  "अं", "उम", "उम्म", "हम्म", "आ", "मतलब", "तो", "हाँ", "हां",
+]);
+
+/**
+ * Words that cannot end a finished sentence: connectors, articles, most prepositions and possessives.
+ * A trailing one of these marks the turn incomplete whatever its length.
+ */
+const TURN_DANGLING_WORDS = new Set([
+  "and", "or", "but", "because", "cause", "coz", "cuz", "since", "then", "which", "who", "whom",
+  "whose", "where", "when", "while", "if", "unless", "than", "like", "plus",
+  "the", "a", "an", "to", "for", "with", "without", "in", "at", "by",
+  "from", "about", "into", "onto", "between", "as", "my", "your", "our", "their",
+  "his", "its", "i", "we", "i'm", "it's", "there's",
+  "um", "umm", "uh", "hmm", "erm", "matlab", "toh", "aur", "ya", "lekin", "par", "ki", "ke", "ka", "ko",
+  "mein", "se", "jaise", "kyunki", "phir", "agar", "jab", "jo", "jisme", "jismein", "jiske", "jiski",
+  "jiska", "jisse", "jise", "jaha", "jahan",
+  "और", "या", "लेकिन", "पर", "तो", "कि", "के", "का", "की", "को", "में", "से", "मतलब", "जैसे", "क्योंकि", "फिर", "अगर", "जब",
+  "जो", "जिसमें", "जिसके", "जिसकी", "जिसका", "जिससे", "जिसे", "जहाँ", "जहां", "यानी", "ताकि",
+]);
+
+/**
+ * Words that often end a complete sentence ("I'm not sure about that.", "Then we retry and so on.",
+ * "Yes, we can.") but leave a very short clause hanging ("Basically you can.", "Just."). They mark
+ * the turn incomplete only when the last clause has at most TURN_WEAK_DANGLING_MAX_WORDS words.
+ */
+const TURN_WEAK_DANGLING_WORDS = new Set([
+  "so", "that", "this", "these", "those", "some", "any", "of", "on", "over", "under", "through", "her",
+  "just", "very", "really", "also", "basically", "actually", "not",
+  "can", "could", "will", "would", "should", "might", "must", "have", "has", "had", "do", "does", "did",
+]);
+const TURN_WEAK_DANGLING_MAX_WORDS = 2;
+
+/** A two-word fragment opening with one of these is a cut-off noun phrase ("The projected."). */
+const TURN_FRAGMENT_OPENERS = new Set(["the", "my", "our", "your", "their", "his", "her", "its"]);
+
+/** A trailing copula is dangling ("…good example of is") unless it closes a clause ("that's what it is"). */
+const TURN_COPULAS = new Set(["is", "are", "was", "were", "be", "been", "am"]);
+const COPULA_CLOSERS = new Set(["it", "that", "this", "what", "who", "there", "here", "which", "they", "he", "she", "i", "we", "you"]);
+
+/** Short replies that are complete on their own: acknowledgements, closers and "I don't know". */
+const TURN_ACK_PATTERN = new RegExp(
+  "^(?:(?:yes|yeah|yep|yup|yes sir|yes ma'?am|no|nope|nah|okay|ok|sure|right|correct|exactly|got it|"
+  + "alright|all right|fine|thank you|thanks|no idea|not sure|i'?m not sure|i see|understood|"
+  + "definitely|absolutely|of course|that'?s it|that'?s all|that is all|that'?s about it|that'?s all i have|"
+  + "not really|nothing else|nothing more|nothing much|i'?m done|i am done|done|"
+  + "i don'?t know|don'?t know|dunno|no clue|i have no idea|"
+  + "haan|haan ji|han ji|ji|ji haan|ji han|nahi|nahin|na|theek hai|thik hai|achha|acha|accha|bilkul|"
+  + "pata nahi|pata nahin|nahi pata|nahin pata|maloom nahi|malum nahi|"
+  + "हाँ|हां|हाँ जी|हां जी|जी|जी हाँ|जी हां|नहीं|ना|ठीक है|अच्छा|बिल्कुल|"
+  + "पता नहीं|नहीं पता|मालूम नहीं|मुझे नहीं पता|मुझे पता नहीं)"
+  + "(?:\\s+(?:sir|ma'?am|ji|please))?)"
+  + "(?:\\s+(?:yes|yeah|okay|ok|sure|ji|thanks|thank you|definitely|absolutely|of course|sir|ma'?am))?$",
+  "u",
+);
+
+/** Single words that only acknowledge; a barge-in made of these alone is a backchannel. */
+const TURN_ACK_WORDS = new Set([
+  "yes", "yeah", "yep", "yup", "yah", "ya", "no", "nope", "nah", "okay", "ok", "sure", "right", "correct",
+  "exactly", "alright", "fine", "thanks", "got", "it", "true", "definitely", "absolutely", "cool", "nice",
+  "great", "good", "sir", "ma'am", "maam", "please",
+  "haan", "han", "ji", "nahi", "nahin", "na", "theek", "thik", "hai", "achha", "acha", "accha", "bilkul",
+  "हाँ", "हां", "जी", "नहीं", "ना", "ठीक", "है", "अच्छा", "बिल्कुल",
+]);
+
+const TURN_THINKING_PATTERN = new RegExp(
+  "(?:\\blet me (?:think|see|recall|remember|check)\\b|\\bone (?:sec|second|moment|minute)\\b|"
+  + "\\bjust a (?:sec|second|moment|minute)\\b|\\bgive me a (?:sec|second|moment|minute)\\b|\\bhold on\\b|"
+  + "\\bi(?:'m| am) thinking\\b|\\bwhat i(?:'m| am) (?:saying|trying to say)(?:\\s+(?:basically|actually|like))?\\s*$|\\bhow (?:do|should) i (?:put|say) (?:it|this)\\b|\\bwhat (?:is|was) it called\\b|"
+  + "\\bek (?:min(?:ute)?|sec(?:ond)?|second)\\b|\\bsochne do\\b|\\bsoch(?:ne)? (?:raha|rahi|rha|rhi)\\b|"
+  + "\\byaad (?:kar(?:ne)? do|nahi aa raha)\\b|"
+  + "एक मिनट|एक सेकंड|सोचने दो|सोच रहा|सोच रही|याद करने दो)",
+  "iu",
+);
+
+function turnWords(text: string): string[] {
+  return text
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[\u2019]/g, "'")
+    .replace(/[^\p{L}\p{M}\p{N}'\s]/gu, " ")
+    .split(/\s+/)
+    .map((w) => w.replace(/^'+|'+$/g, ""))
+    .filter(Boolean);
+}
+
+/** Words of the last clause without leading fillers ("um Basically you can" -> ["you", "can"]). */
+function coreClauseWords(text: string): string[] {
+  const words = turnWords(lastClause(text));
+  let start = 0;
+  while (start < words.length - 1 && TURN_FILLER_WORDS.has(words[start])) start++;
+  return words.slice(start);
+}
+
+/** Last sentence-like clause, so thinking phrases early in a long answer do not count. */
+function lastClause(text: string): string {
+  const content = text.trim().replace(/[\s.!?।。！？]+$/u, "");
+  const idx = Math.max(
+    content.lastIndexOf("."), content.lastIndexOf("?"), content.lastIndexOf("!"),
+    content.lastIndexOf("।"), content.lastIndexOf("。"),
+  );
+  return idx >= 0 ? content.slice(idx + 1) : content;
+}
+
+/**
+ * Whether a recognized turn sounds finished. Sarvam punctuates every final, so a trailing period is
+ * no evidence of completeness; the decision rests on the words themselves.
+ */
+export function classifyAsrTurnTail(text: string): AsrTurnTail {
+  const trimmed = text.trim();
+  const words = turnWords(trimmed);
+  if (words.length === 0) return "filler_only";
+
+  let start = 0;
+  while (start < words.length - 1 && TURN_FILLER_WORDS.has(words[start]) && words[start] !== "haan") start++;
+  const core = words.slice(start).join(" ");
+  if (TURN_ACK_PATTERN.test(core)) return "ack";
+
+  if (words.every((w) => TURN_FILLER_WORDS.has(w))) return "filler_only";
+
+  if (/[,，、;:\-–—]\s*$/u.test(trimmed) || /(?:\.\.\.|…)\s*$/u.test(trimmed)) return "incomplete";
+  if (TURN_THINKING_PATTERN.test(lastClause(trimmed))) return "incomplete";
+
+  const last = words[words.length - 1];
+  const prev = words[words.length - 2];
+  if (TURN_DANGLING_WORDS.has(last)) return "incomplete";
+  if (TURN_COPULAS.has(last) && !(prev && COPULA_CLOSERS.has(prev))) return "incomplete";
+
+  if (/[?？]\s*$/u.test(trimmed) && words.length <= 12) return "ack";
+
+  const clause = coreClauseWords(trimmed);
+  if (TURN_WEAK_DANGLING_WORDS.has(last) && clause.length <= TURN_WEAK_DANGLING_MAX_WORDS) return "incomplete";
+  // A cut-off noun phrase ("The projected."); bare one- or two-word answers ("Python.", "Mutex locks.")
+  // stay complete so a [NEXT] after them is honoured.
+  if (clause.length <= 2 && TURN_FRAGMENT_OPENERS.has(clause[0])) return "incomplete";
+
+  return "complete";
+}
+
+/**
+ * Coalesce window for a pending final on non-Seed providers: short acknowledgements commit fast,
+ * unfinished thoughts and bare fillers wait longest, long complete answers get breathing room.
+ */
+export function asrCoalesceTargetMs(input: {
+  text: string;
+  normalMs: number;
+  longMs: number;
+  ackMs: number;
+  incompleteMs: number;
+}): number {
+  const tail = classifyAsrTurnTail(input.text);
+  if (tail === "ack") return input.ackMs;
+  if (tail === "incomplete" || tail === "filler_only") return input.incompleteMs;
+  // A one- or two-word answer is complete for [NEXT] purposes but is often a fragment the candidate
+  // will continue, so it waits a little longer than an ordinary sentence (timing only).
+  if (coreClauseWords(input.text).length <= 2) return Math.round((input.normalMs + input.incompleteMs) / 2);
+  const wordCount = input.text.split(/\s+/).filter(Boolean).length;
+  if (wordCount >= 18 || input.text.length >= 120) return input.longMs;
+  return input.normalMs;
+}
+
+const BARGE_IN_INTERRUPT_PATTERN = new RegExp(
+  "(?:\\b(?:wait|stop|sorry|excuse me|hold on|one (?:sec|second|minute)|ruko|rukiye|ek (?:min(?:ute)?|sec(?:ond)?))\\b|रुको|रुकिए|एक मिनट)",
+  "iu",
+);
+
+/** Most of the candidate's words also appear in what the interviewer is saying: speaker echo. */
+export function isLikelyTtsEcho(candidate: string, spokenText: string): boolean {
+  const words = turnWords(candidate);
+  if (words.length === 0 || !spokenText.trim()) return false;
+  const spoken = new Set(turnWords(spokenText));
+  if (spoken.size === 0) return false;
+  const overlap = words.filter((w) => spoken.has(w)).length;
+  return overlap / words.length >= 0.6;
+}
+
+/**
+ * Extra evidence required before non-Seed ASR text stops interviewer playback: an explicit
+ * interrupt word, or at least two content words (not fillers or acknowledgements) that are not an
+ * echo of the playback.
+ */
+export function isConfirmedBargeIn(candidate: string, spokenText: string): boolean {
+  const words = turnWords(candidate);
+  if (words.length === 0) return false;
+  const interrupt = BARGE_IN_INTERRUPT_PATTERN.test(candidate);
+  if (interrupt && !(spokenText && BARGE_IN_INTERRUPT_PATTERN.test(spokenText) && isLikelyTtsEcho(candidate, spokenText))) {
+    return true;
+  }
+  // Backchannels ("Okay sure", "Yes yes", "Haan ji") are listening noises, not an interruption.
+  const realWords = words.filter((w) => !TURN_FILLER_WORDS.has(w) && !TURN_ACK_WORDS.has(w));
+  if (realWords.length < 2) return false;
+  // Judge the newest words: an uncommitted tail can start with echo and end with real speech.
+  return !isLikelyTtsEcho(words.slice(-6).join(" "), spokenText);
 }
 
 // ── Turn-taking: wait for the speaker to finish ──────────────────────────────

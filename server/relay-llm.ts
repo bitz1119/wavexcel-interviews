@@ -194,6 +194,7 @@ async function callGemini(
   endpoint: RelayLlmEndpoint,
   prompt: string,
   maxTokens: number,
+  signal?: AbortSignal,
 ): Promise<string> {
   const client = getGeminiClient(endpoint.apiKey);
   const stream = await client.models.generateContentStream({
@@ -202,11 +203,13 @@ async function callGemini(
     config: {
       temperature: endpoint.temperature,
       maxOutputTokens: maxTokens,
+      ...(signal ? { abortSignal: signal } : {}),
     },
   });
 
   let text = "";
   for await (const chunk of stream) {
+    if (signal?.aborted) throw abortError();
     if (chunk.text) text += chunk.text;
   }
   return text.trim();
@@ -217,13 +220,26 @@ export function stripReasoning(content: string): string {
   return content.replace(/<think>[\s\S]*?<\/think>/gi, "").replace(/^[\s\S]*<\/think>/i, "").trim();
 }
 
+function abortError(): Error {
+  const err = new Error("Relay LLM request aborted");
+  err.name = "AbortError";
+  return err;
+}
+
+/** True for the rejection a caller-initiated abort produces (fetch or our own). */
+export function isRelayLlmAbort(err: unknown): boolean {
+  return !!err && typeof err === "object" && (err as { name?: string }).name === "AbortError";
+}
+
 async function callOpenAICompatible(
   endpoint: RelayLlmEndpoint,
   prompt: string,
   maxTokens: number,
+  signal?: AbortSignal,
 ): Promise<string> {
   const res = await fetch(`${endpoint.baseUrl}/chat/completions`, {
     method: "POST",
+    ...(signal ? { signal } : {}),
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${endpoint.apiKey}`,
@@ -250,16 +266,21 @@ async function callEndpoint(
   endpoint: RelayLlmEndpoint,
   prompt: string,
   maxTokens: number,
+  signal?: AbortSignal,
 ): Promise<string> {
   if (!endpoint.apiKey) {
     throw new Error(`No API key for relay model ${endpoint.model}`);
   }
   return endpoint.useGemini
-    ? callGemini(endpoint, prompt, maxTokens)
-    : callOpenAICompatible(endpoint, prompt, maxTokens);
+    ? callGemini(endpoint, prompt, maxTokens, signal)
+    : callOpenAICompatible(endpoint, prompt, maxTokens, signal);
 }
 
-export async function callRelayLLM(prompt: string, maxTokens = 150): Promise<string> {
+/**
+ * `signal` cancels the request (e.g. the candidate resumed speaking before the reply was spoken).
+ * An aborted call rejects with an AbortError and never falls through to the fallback model.
+ */
+export async function callRelayLLM(prompt: string, maxTokens = 150, signal?: AbortSignal): Promise<string> {
   const chain = getEndpointChain();
   logConfig(chain);
 
@@ -273,8 +294,9 @@ export async function callRelayLLM(prompt: string, maxTokens = 150): Promise<str
 
   for (let i = 0; i < configured.length; i++) {
     const endpoint = configured[i]!;
+    if (signal?.aborted) throw abortError();
     try {
-      const text = await callEndpoint(endpoint, prompt, maxTokens);
+      const text = await callEndpoint(endpoint, prompt, maxTokens, signal);
       if (i > 0) {
         log.warn(
           `Relay LLM recovered via fallback ${endpoint.model} (${Date.now() - startMs}ms)`,
@@ -284,6 +306,7 @@ export async function callRelayLLM(prompt: string, maxTokens = 150): Promise<str
       }
       return text;
     } catch (err) {
+      if (signal?.aborted || isRelayLlmAbort(err)) throw err;
       lastError = err;
       const next = configured[i + 1];
       if (next) {
