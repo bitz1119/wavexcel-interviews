@@ -1,0 +1,128 @@
+name: Interview diagnostics
+
+# Manual only: Actions → "Interview diagnostics" → Run workflow.
+# Collects recent interview transcripts (with message timestamps) and the voice
+# relay logs from the server, for debugging turn-taking and voice issues.
+#
+# This repository is public, so nothing readable leaves the server unencrypted:
+# the bundle is encrypted to the RSA public key you pass in (PEM, base64-encoded
+# on one line) and uploaded as a short-lived artifact. Only the holder of the
+# matching private key can read it. Candidate emails, names, phone numbers and
+# screenshots are left out. The log shows sizes only.
+#
+# Decrypt:
+#   openssl pkeyutl -decrypt -inkey key.pem -pkeyopt rsa_padding_mode:oaep -in key.enc -out key.txt
+#   openssl enc -d -aes-256-cbc -pbkdf2 -pass file:key.txt -in bundle.enc | tar xz
+
+on:
+  workflow_dispatch:
+    inputs:
+      public_key_b64:
+        description: "RSA public key (PEM), base64-encoded on one line"
+        required: true
+      sessions:
+        description: "How many recent voice sessions to include"
+        required: false
+        default: "10"
+      log_hours:
+        description: "Hours of relay logs to include"
+        required: false
+        default: "72"
+
+permissions:
+  contents: read
+
+jobs:
+  collect:
+    runs-on: ubuntu-24.04
+    environment: production
+    timeout-minutes: 15
+    steps:
+      - name: Check inputs
+        env:
+          PUB_B64: ${{ inputs.public_key_b64 }}
+          SESSIONS: ${{ inputs.sessions }}
+          LOG_HOURS: ${{ inputs.log_hours }}
+        run: |
+          [[ "$SESSIONS" =~ ^[0-9]{1,3}$ ]] || { echo "::error::sessions must be a number"; exit 1; }
+          [[ "$LOG_HOURS" =~ ^[0-9]{1,4}$ ]] || { echo "::error::log_hours must be a number"; exit 1; }
+          printf '%s' "$PUB_B64" | base64 -d > pub.pem
+          openssl pkey -pubin -in pub.pem -noout || { echo "::error::public_key_b64 is not a valid public key"; exit 1; }
+
+      - name: Set up SSH
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key && chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts && chmod 644 ~/.ssh/known_hosts
+
+      - name: Collect and encrypt
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USER_NAME: ${{ secrets.DEPLOY_USER }}
+          REPO_DIR: ${{ vars.DEPLOY_PATH || '~/wavexcel-interviews' }}
+          SESSIONS: ${{ inputs.sessions }}
+          LOG_HOURS: ${{ inputs.log_hours }}
+        run: |
+          umask 077
+          cat > remote.sh <<'EOF'
+          set -euo pipefail
+          umask 077
+          cd "${REPO_DIR/#\~/$HOME}/deploy/oracle"
+          out="$(mktemp -d)"
+          trap 'rm -rf "$out"' EXIT
+          q() { docker exec -i supabase-db psql -U postgres -d postgres -At -v ON_ERROR_STOP=1; }
+
+          q > "$out/sessions.json" <<SQL
+          with recent as (
+            select s.* from sessions s
+            where s."modeUsed" in ('VOICE','HYBRID')
+               or exists (select 1 from messages m where m."sessionId" = s.id and m."contentType" = 'AUDIO')
+            order by s."startedAt" desc
+            limit $SESSIONS
+          )
+          select coalesce(json_agg(json_build_object(
+            'session', to_jsonb(r) - 'participantEmail' - 'participantName' - 'participantPhone'
+                                  - 'participantMetadata' - 'screenshots' - 'audioRecordingUrl',
+            'interview', (select to_jsonb(i) from interviews i where i.id = r."interviewId"),
+            'messages', (select coalesce(json_agg(to_jsonb(m) - 'whiteboardData' - 'audioUrl'
+                                                  order by m."timestamp"), '[]'::json)
+                         from messages m where m."sessionId" = r.id)
+          ) order by r."startedAt" desc), '[]'::json)
+          from recent r;
+          SQL
+
+          for svc in relay-sarvam relay web; do
+            docker compose --profile voice --profile sarvam logs --no-color --timestamps \
+              --since "${LOG_HOURS}h" "$svc" </dev/null > "$out/$svc.log" 2>/dev/null || true
+          done
+          git -C .. rev-parse HEAD > "$out/commit.txt" 2>/dev/null || true
+          grep -E '^(VOICE_|SARVAM_ASR|SARVAM_TTS_SPEAKER|SARVAM_LLM_MODEL|RELAY_LLM|TTS_PROVIDER|DOUBAO_ASR_)' .env \
+            | grep -viE 'key|secret|token' > "$out/relay-settings.txt" || true
+          ls -l "$out" | awk 'NR>1 {print $5, $9}' >&2
+          tar -C "$out" -czf - .
+          EOF
+          {
+            for k in REPO_DIR SESSIONS LOG_HOURS; do printf 'export %s=%q\n' "$k" "${!k}"; done
+            cat remote.sh
+          } | ssh -i ~/.ssh/deploy_key -o BatchMode=yes -o StrictHostKeyChecking=yes \
+                "$USER_NAME@$HOST" 'bash -s' > bundle.tgz
+          echo "Bundle: $(wc -c < bundle.tgz) bytes"
+          mkdir -p out
+          openssl rand -hex 32 > key.txt
+          openssl enc -aes-256-cbc -pbkdf2 -pass file:key.txt -in bundle.tgz -out out/bundle.enc
+          openssl pkeyutl -encrypt -pubin -inkey pub.pem -pkeyopt rsa_padding_mode:oaep -in key.txt -out out/key.enc
+          shred -u bundle.tgz key.txt 2>/dev/null || rm -f bundle.tgz key.txt
+
+      - name: Upload encrypted bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: interview-diagnostics
+          path: out/
+          retention-days: 1
+
+      - name: Remove SSH key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
