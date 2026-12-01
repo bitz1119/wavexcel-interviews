@@ -110,6 +110,7 @@
   },
   "overrides": {
     "braces": "$braces",
+    "cross-spawn": "7.1.2",
     "@excalidraw/excalidraw": {
       "nanoid": "3.3.18"
     },
