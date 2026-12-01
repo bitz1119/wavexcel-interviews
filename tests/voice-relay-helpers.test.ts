@@ -8,6 +8,7 @@ import {
     finalizeTurnBudgetResponse,
     hasAnsweredCurrentQuestion,
     isAsrRollingRevision,
+    isAnswerDoneSignal,
     isUserEndRequest,
     isUserSkipRequest,
     mergeAsrSegments,
@@ -101,15 +102,38 @@ test("long answers mentioning 'interview' as a topic are not treated as end requ
   }
 });
 
-test("genuine end requests at the tail of longer utterances are still detected", () => {
-  assert.equal(
-    isUserEndRequest("I think I covered everything about the latency and NLP challenges. That's all."),
-    true,
-  );
-  assert.equal(
-    isUserEndRequest("I discussed the two main issues with the platform architecture. I'm done."),
-    true,
-  );
+test("'that's all' / 'I'm done' at the end of an answer closes the answer, not the interview", () => {
+  for (const text of [
+    "I think I covered everything about the latency and NLP challenges. That's all.",
+    "I discussed the two main issues with the platform architecture. I'm done.",
+    // Real answer to Q2 of 5 that ended the whole interview on 2026-12-01.
+    "Yeah, basically I have done D test driven development in which first we find to try out to find the all the test cases that we have given so that after that we can. See the approach where we are going, where we are stuck, that's it.",
+    "我用哈希表把查找降到了 O(1)，我答完了。",
+  ]) {
+    assert.equal(isUserEndRequest(text), false, `must not end the interview: "${text.slice(0, 60)}"`);
+    assert.equal(isAnswerDoneSignal(text), true, `answer-done signal: "${text.slice(0, 60)}"`);
+  }
+});
+
+test("explicit requests to end the interview are still detected", () => {
+  for (const text of [
+    "Can we end the interview now?",
+    "I'm not feeling well. Let's end the interview.",
+    "I'm done with the interview.",
+    "I want to end.",
+    "我们结束面试吧",
+  ]) {
+    assert.equal(isUserEndRequest(text), true, text);
+  }
+});
+
+test("'end up' and 'end with' in an answer are not end requests", () => {
+  for (const text of [
+    "So can we end up with O(n log n) if we sort first?",
+    "Let's end with the base case when the list is empty.",
+  ]) {
+    assert.equal(isUserEndRequest(text), false, text);
+  }
 });
 
 test("explicit next-question requests still count as skip intent", () => {
@@ -552,7 +576,8 @@ test("ending the interview from the wrap-up window has no question to summarize"
   // stranded the farewell and left the session stuck IN_PROGRESS.
   const questions = [{ text: "Tell me about a tough customer." }];
   const closing = "No, that's all from my side.";
-  assert.equal(isUserEndRequest(closing), true);
+  // On the wrap-up question nothing is left to ask, so the relay ends on this signal.
+  assert.equal(isAnswerDoneSignal(closing), true);
 
   const wrapUpTranscript = [
     { role: "assistant" as const, text: "Is there anything else you'd like to add?" },

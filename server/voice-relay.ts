@@ -41,6 +41,7 @@ import {
     finalizeTurnBudgetResponse,
     hasAnsweredCurrentQuestion,
     isAsrRollingRevision,
+    isAnswerDoneSignal,
     isUserEndRequest,
     isUserSkipRequest,
     markAsrSessionCommitted,
@@ -656,6 +657,7 @@ function shouldIgnoreVolcContinuationFragment(
   if (t.length < 2) return false;
   if (
     isUserEndRequest(t) ||
+    isAnswerDoneSignal(t) ||
     isUserSkipRequest(t) ||
     isFastNextRequest(t) ||
     isFastPrevRequest(t) ||
@@ -2609,6 +2611,12 @@ async function handleBrowserConnection(browserWs: WebSocket, ctx: InterviewConte
     // Fast-path commands work even during TTS/response generation
     if (isUserEndRequest(userText)) {
       queueFarewellAndEnd(`Explicit interview end request: "${userText.slice(0, 80)}"`);
+      return;
+    }
+    // "…that's it." closes an answer. It ends the interview only when nothing is left to
+    // ask; mid-interview the answer goes through the normal flow (follow-up or next question).
+    if (isAnswerDoneSignal(userText) && currentQuestionIndex >= sortedQuestions.length - 1) {
+      queueFarewellAndEnd(`Closing remark with no questions left: "${userText.slice(0, 80)}"`);
       return;
     }
     if (isFastPrevRequest(userText) || isUserPrevRequest(userText)) {
