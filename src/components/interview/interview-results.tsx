@@ -341,6 +341,13 @@ function SessionDetail({
 
       const html2canvas = (await import("html2canvas-pro")).default;
       const { jsPDF } = await import("jspdf");
+      const { applyInlinedImages, inlineCrossOriginImages } = await import(
+        "@/lib/pdf-capture-images"
+      );
+
+      // Screenshots and whiteboards are cross-origin Storage images; inline them so
+      // they are not blank in the PDF.
+      const inlinedImages = await inlineCrossOriginImages(reportRef.current);
 
       const canvas = await html2canvas(reportRef.current, {
         scale: 2.0,
@@ -348,6 +355,7 @@ function SessionDetail({
         backgroundColor: "#ffffff",
         imageTimeout: 60000,
         logging: false,
+        onclone: (clonedDoc: Document) => applyInlinedImages(clonedDoc, inlinedImages),
       });
       clearInterval(timer);
 
@@ -1289,9 +1297,19 @@ function SessionDetail({
                 <Card>
                   <CardHeader><CardTitle className="flex items-center gap-2"><Mic className="h-4 w-4" />Audio Recording</CardTitle></CardHeader>
                   <CardContent className="space-y-3">
-                    {recordings.map((rec) => (
-                      <audio controls preload="auto" src={rec.url} key={`${rec.segmentIndex}-${rec.url}`} className="w-full" />
-                    ))}
+                    {pdfCapture ? (
+                      // An audio player can't be printed; say where to listen instead.
+                      <p className="text-sm text-muted-foreground">
+                        {recordings.length === 1
+                          ? "1 recording"
+                          : `${recordings.length} recordings`}{" "}
+                        available in the online report.
+                      </p>
+                    ) : (
+                      recordings.map((rec) => (
+                        <audio controls preload="auto" src={rec.url} key={`${rec.segmentIndex}-${rec.url}`} className="w-full" />
+                      ))
+                    )}
                   </CardContent>
                 </Card>
               );

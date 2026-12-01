@@ -178,6 +178,19 @@
   color-scheme: light;
 }
 
+/* html2canvas (PDF export) workarounds:
+   - It draws inset box-shadows (cards keep their dark-theme inset shadow) as an
+     offset fill, which left grey bands across every card. Paper needs no shadows.
+   - Text without letter-spacing is drawn word by word using the canvas's own font
+     metrics; where those differ from the page (e.g. Brave's fingerprinting
+     protection) words overlap and spaces vanish. Any non-zero letter-spacing makes
+     it place each character where the page laid it out. 0.01px is invisible. */
+.pdf-capture,
+.pdf-capture * {
+  box-shadow: none !important;
+  letter-spacing: 0.01px;
+}
+
 /* ── Print styles for PDF export ─────────────────────────────── */
 @media print {
   :root {
