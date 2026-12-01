@@ -1715,7 +1715,7 @@ export function PracticeSessionChat({
   return (
     <PracticeTourProvider>
     <TooltipProvider delayDuration={200}>
-    <div className="flex h-screen min-h-[720px] flex-col bg-background">
+    <div className="flex h-viewport min-h-[720px] flex-col bg-background">
       <header className="shrink-0 border-b bg-card px-3 py-2 md:px-6 md:py-3">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="min-w-0">

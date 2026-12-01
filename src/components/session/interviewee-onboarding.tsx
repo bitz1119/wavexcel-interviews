@@ -114,7 +114,7 @@ export function PreviewWrapper({
   }, [tour]);
 
   return (
-    <div className="relative flex h-screen flex-col bg-background">
+    <div className="relative flex h-viewport flex-col bg-background">
       {children}
 
       {/* Welcome overlay */}

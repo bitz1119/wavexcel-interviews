@@ -1379,7 +1379,7 @@ export function ChatInterface({
     const rightPanelIsWhiteboard = whiteboardOpen;
 
     return (
-      <div className="flex h-screen flex-col bg-background">
+      <div className="flex h-viewport flex-col bg-background">
         {renderSessionHeader(true)}
         {renderFinishDialog()}
 
@@ -1572,7 +1572,7 @@ export function ChatInterface({
   const toolPanelOpen = whiteboardOpen || codeEditorOpen;
 
   return (
-    <div className="flex h-screen flex-col bg-background">
+    <div className="flex h-viewport flex-col bg-background">
       {renderSessionHeader(toolPanelOpen)}
       {renderFinishDialog()}
 
