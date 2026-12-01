@@ -15,11 +15,18 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function isRetryableGeminiError(error: unknown): boolean {
+export function isRetryableGeminiError(error: unknown): boolean {
   const status =
     (error as { status?: number })?.status ??
     (error as { code?: number })?.code;
-  return typeof status === "number" && RETRYABLE_STATUSES.has(status);
+  if (typeof status === "number") return RETRYABLE_STATUSES.has(status);
+  // Some SDK errors only carry the API's JSON body in the message, e.g.
+  // '{"error":{"code":503,"message":"This model is currently experiencing high demand..."}}'.
+  const message = error instanceof Error ? error.message : String(error ?? "");
+  return (
+    /"code"\s*:\s*(429|500|502|503|504)\b/.test(message) ||
+    /\b(UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|overloaded)\b/i.test(message)
+  );
 }
 
 function partFromContentPart(part: LLMContentPart): Part | null {
@@ -106,6 +113,8 @@ export class GeminiProvider implements LLMProvider {
   name = "Google Gemini";
   models = [DEFAULT_MODEL, "gemini-2.5-flash", "gemini-2.5-pro"];
   defaultModel = DEFAULT_MODEL;
+  /** First retry delay; doubles each attempt (1s, 2s). Tests shorten it. */
+  retryBaseMs = 1000;
 
   private client: GoogleGenAI | null;
 
@@ -149,7 +158,7 @@ export class GeminiProvider implements LLMProvider {
         if (!isRetryableGeminiError(error) || attempt === MAX_RETRIES - 1) {
           throw error;
         }
-        await sleep(1000 * 2 ** attempt);
+        await sleep(this.retryBaseMs * 2 ** attempt);
       }
     }
 
@@ -177,19 +186,35 @@ export class GeminiProvider implements LLMProvider {
     const model = params.model ?? this.defaultModel;
     const { systemInstruction, contents } = toGeminiRequest(params.messages);
 
-    const stream = await client.models.generateContentStream({
-      model,
-      contents,
-      config: {
-        systemInstruction: systemInstruction || undefined,
-        temperature: params.temperature ?? 0.25,
-        maxOutputTokens: params.maxTokens ?? 2048,
-      },
-    });
+    // Gemini returns 503 "high demand" in short spikes. Retry like generateResponse,
+    // but only before any text has been yielded, so the caller never sees a reply twice.
+    for (let attempt = 0; ; attempt++) {
+      let yielded = false;
+      try {
+        const stream = await client.models.generateContentStream({
+          model,
+          contents,
+          config: {
+            systemInstruction: systemInstruction || undefined,
+            temperature: params.temperature ?? 0.25,
+            maxOutputTokens: params.maxTokens ?? 2048,
+          },
+        });
 
-    for await (const chunk of stream) {
-      const text = chunk.text;
-      if (text) yield text;
+        for await (const chunk of stream) {
+          const text = chunk.text;
+          if (text) {
+            yielded = true;
+            yield text;
+          }
+        }
+        return;
+      } catch (error) {
+        if (yielded || !isRetryableGeminiError(error) || attempt >= MAX_RETRIES - 1) {
+          throw error;
+        }
+        await sleep(this.retryBaseMs * 2 ** attempt);
+      }
     }
   }
 }
