@@ -8,7 +8,20 @@ export type PrepStructureLabel =
   | "Service"
   | "Knowledge"
   | "Choice"
-  | "WrapUp";
+  | "WrapUp"
+  | "Coding"
+  | "Concept";
+
+/** Coding task: by type, or an open question that asks for code. */
+const CODING_TEXT =
+  /\b(?:write|implement|code)\s+(?:a|an|the)?\s*(?:function|program|method|class|query|sql|algorithm|solution)\b|编写(?:一个)?(?:函数|程序|代码)|写(?:一个)?(?:函数|程序|代码)/i;
+
+/**
+ * Concept / viva question ("What is the difference between…", "Explain how quicksort
+ * works"). "What is your…" stays with the HR-style structures.
+ */
+const CONCEPT_TEXT =
+  /^(?:what\s+(?:is|are|does|do)\s+(?!your\b|you\b)|explain\b|define\b|describe\s+how\b|how\s+(?:does|do|is|are)\b|compare\b|differentiate\b)|\bdifference\s+between\b|\bhow\s+does\b.{0,60}\bwork\b|\bwhat\s+happens\s+when\b|\b(?:time|space)\s+complexity\b|\bworst[-\s]case\b|什么是|解释|区别|原理/i;
 
 export function prepScoringRubricBlock(language: string): string {
   const isZh = language === "zh" || language.toLowerCase().startsWith("zh");
@@ -65,6 +78,9 @@ export function inferSuggestedAnswerStructure(
   if (type.includes("SINGLE_CHOICE") || type.includes("MULTIPLE_CHOICE")) {
     return "Choice";
   }
+  if (type.includes("CODING") || CODING_TEXT.test(text)) {
+    return "Coding";
+  }
   if (
     type.includes("BEHAVIOR") ||
     type.includes("SITUATION") ||
@@ -81,6 +97,9 @@ export function inferSuggestedAnswerStructure(
     /方案|架构|权衡|architecture|system design|trade.?off|implement/i.test(text)
   ) {
     return "PAR";
+  }
+  if (CONCEPT_TEXT.test(text.trim())) {
+    return "Concept";
   }
   if (
     type.includes("KNOWLEDGE") ||
@@ -162,6 +181,16 @@ export function structureTagLabel(structure: PrepStructureLabel): {
       return {
         label: "Closing note",
         hint: "Add signal → summarize fit → invite follow-up",
+      };
+    case "Coding":
+      return {
+        label: "Coding solution",
+        hint: "Approach → code → complexity → edge cases",
+      };
+    case "Concept":
+      return {
+        label: "Concept explanation",
+        hint: "Define → how it works → example → trade-off",
       };
     default:
       return {

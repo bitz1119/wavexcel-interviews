@@ -62,6 +62,8 @@ export type PrepQuestion = {
   description: string | null;
   type: string;
   options?: unknown;
+  /** CODING questions: code to pre-fill the answer box with. */
+  starterCode?: { language?: string; code?: string } | null;
 };
 
 export type PrepQuestionOption = {

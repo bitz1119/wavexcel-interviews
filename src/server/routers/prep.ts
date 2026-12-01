@@ -442,7 +442,7 @@ export const prepRouter = router({
         await Promise.all([
           ctx.supabase
             .from("questions")
-            .select('id, "interviewId", "order", text, description, type, options')
+            .select('id, "interviewId", "order", text, description, type, options, "starterCode"')
             .eq("interviewId", interview.id)
             .order("order", { ascending: true }),
           ctx.supabase
@@ -521,7 +521,7 @@ export const prepRouter = router({
       const [{ data: questions }, { data: attempts }] = await Promise.all([
         ctx.supabase
           .from("questions")
-          .select('id, "interviewId", "order", text, description, type, options')
+          .select('id, "interviewId", "order", text, description, type, options, "starterCode"')
           .eq("interviewId", sessionRow.interviewId)
           .order("order", { ascending: true }),
         ctx.supabase
