@@ -522,7 +522,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
 
   return (
     <TourProvider>
-      <div className="dashboard-shell flex h-screen overflow-hidden">
+      <div className="dashboard-shell flex h-viewport overflow-hidden">
         {/* Desktop / tablet: fixed sidebar that can collapse to icons. */}
         <div className="hidden md:flex">
           <Sidebar

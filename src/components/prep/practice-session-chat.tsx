@@ -17,6 +17,7 @@ import {
     ChatComposer,
     type ChatComposerControl,
 } from "@/components/ui/chat-composer";
+import { isCodingQuestion, looksLikeCode, starterDraftFor } from "@/lib/prep/code-answer";
 import {
     CoachSpeakingWave,
     type CoachSpeakingPhase,
@@ -548,6 +549,7 @@ export function PracticeSessionChat({
   );
 
   const currentQuestion = questions[questionIndex] ?? null;
+  const currentIsCoding = isCodingQuestion(currentQuestion);
   const progress =
     questions.length > 0 ? ((questionIndex + 1) / questions.length) * 100 : 0;
   const bestScoreForCurrent = useMemo(() => {
@@ -855,7 +857,8 @@ export function PracticeSessionChat({
         const resumedQuestion = questions[resumeState.questionIndex];
         if (resumedQuestion) {
           setDraft(
-            loadPracticeDraft(sessionId, resumedQuestion.id) ?? "",
+            loadPracticeDraft(sessionId, resumedQuestion.id) ??
+              starterDraftFor(resumedQuestion),
           );
         }
         promptStartedAtRef.current = Date.now();
@@ -873,7 +876,9 @@ export function PracticeSessionChat({
         questionIndex: initialQuestionIndex,
         prompt: firstQuestion.text,
       });
-      setDraft(loadPracticeDraft(sessionId, firstQuestion.id) ?? "");
+      setDraft(
+        loadPracticeDraft(sessionId, firstQuestion.id) ?? starterDraftFor(firstQuestion),
+      );
       promptStartedAtRef.current = Date.now();
       setPinnedQuestionIndex(initialQuestionIndex);
       setPinnedMessageId(null);
@@ -1024,7 +1029,7 @@ export function PracticeSessionChat({
 
     stopGeneration();
     setQuestionIndex(index);
-    setDraft(loadPracticeDraft(sessionId, question.id) ?? "");
+    setDraft(loadPracticeDraft(sessionId, question.id) ?? starterDraftFor(question));
     setAwaitingRetry(false);
     setDrillScript(null);
     clearPendingAudio();
@@ -1340,7 +1345,12 @@ export function PracticeSessionChat({
       );
       markPrepFeedbackDiag("metrics_done");
     }
-    setDraft("");
+    // Coding answers stay in the editor so the student can fix them after feedback.
+    setDraft(
+      isCodingQuestion(questions.find((q) => q.id === activePrompt.questionId))
+        ? answerText
+        : "",
+    );
     setDrillScript(null);
     clearPracticeDraft(sessionId, activePrompt.questionId);
     setPendingAudio((prev) => {
@@ -1715,7 +1725,7 @@ export function PracticeSessionChat({
   return (
     <PracticeTourProvider>
     <TooltipProvider delayDuration={200}>
-    <div className="flex h-screen min-h-[720px] flex-col bg-background">
+    <div className="flex h-viewport min-h-[720px] flex-col bg-background">
       <header className="shrink-0 border-b bg-card px-3 py-2 md:px-6 md:py-3">
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
           <div className="min-w-0">
@@ -1914,12 +1924,17 @@ export function PracticeSessionChat({
                     ? "Add AI tokens to submit answers…"
                     : !activePrompt
                       ? "Select a question to continue..."
-                      : awaitingRetry
-                        ? "Revise your answer using the feedback, then send again..."
-                        : mode === "VOICE"
-                          ? "Speak or edit your transcript..."
-                          : "Type your answer..."
+                      : currentIsCoding
+                        ? awaitingRetry
+                          ? "Fix your code using the feedback, then send again (Cmd/Ctrl+Enter)..."
+                          : "Write your code here. Tab indents, Cmd/Ctrl+Enter submits..."
+                        : awaitingRetry
+                          ? "Revise your answer using the feedback, then send again..."
+                          : mode === "VOICE"
+                            ? "Speak or edit your transcript..."
+                            : "Type your answer..."
                 }
+                codeMode={currentIsCoding}
                 questionNav={{
                   onBeforeNavigate: primeFromUserGesture,
                   onPrevious: () => navigateToQuestion(questionIndex - 1),
@@ -2079,12 +2094,17 @@ export function PracticeSessionChat({
                     ? "Add AI tokens to submit answers…"
                     : !activePrompt
                       ? "Select a question to continue..."
-                      : awaitingRetry
-                        ? "Revise your answer using the feedback, then send again..."
-                        : mode === "VOICE"
-                          ? "Speak or edit your transcript..."
-                          : "Type your answer..."
+                      : currentIsCoding
+                        ? awaitingRetry
+                          ? "Fix your code using the feedback, then send again (Cmd/Ctrl+Enter)..."
+                          : "Write your code here. Tab indents, Cmd/Ctrl+Enter submits..."
+                        : awaitingRetry
+                          ? "Revise your answer using the feedback, then send again..."
+                          : mode === "VOICE"
+                            ? "Speak or edit your transcript..."
+                            : "Type your answer..."
                 }
+                codeMode={currentIsCoding}
                 questionNav={{
                   onBeforeNavigate: primeFromUserGesture,
                   onPrevious: () => navigateToQuestion(questionIndex - 1),
@@ -2354,7 +2374,13 @@ function ChatMessageView({
               )}
               Your answer
             </div>
-            <p className="whitespace-pre-wrap leading-relaxed">{message.content}</p>
+            {looksLikeCode(message.content) ? (
+              <pre className="code-scrollbar mt-1 max-h-[420px] overflow-auto rounded-lg bg-black/35 p-3 font-mono text-[13px] leading-6 text-white [tab-size:4]">
+                <code>{message.content}</code>
+              </pre>
+            ) : (
+              <p className="whitespace-pre-wrap leading-relaxed">{message.content}</p>
+            )}
             {message.audioUrl ? (
               <PrepAnswerAudioPlayer
                 audioUrl={message.audioUrl}

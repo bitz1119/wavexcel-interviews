@@ -109,6 +109,17 @@
   }
 }
 
+/* ── Full-height app frames ───────────────────────────────────── */
+/* 100vh on phones is the height with the browser toolbar hidden, so a frame sized
+   with it runs under the toolbar and its bottom (buttons, composer) can't be
+   reached. 100dvh tracks the visible area; 100vh is the fallback for older browsers. */
+@layer utilities {
+  .h-viewport {
+    height: 100vh;
+    height: 100dvh;
+  }
+}
+
 /* ── Custom scrollbar for code blocks ─────────────────────────── */
 .code-scrollbar {
   scrollbar-width: thin;
@@ -165,6 +176,19 @@
   --input: 41 16% 80%;
   --ring: 19 56% 40%;
   color-scheme: light;
+}
+
+/* html2canvas (PDF export) workarounds:
+   - It draws inset box-shadows (cards keep their dark-theme inset shadow) as an
+     offset fill, which left grey bands across every card. Paper needs no shadows.
+   - Text without letter-spacing is drawn word by word using the canvas's own font
+     metrics; where those differ from the page (e.g. Brave's fingerprinting
+     protection) words overlap and spaces vanish. Any non-zero letter-spacing makes
+     it place each character where the page laid it out. 0.01px is invisible. */
+.pdf-capture,
+.pdf-capture * {
+  box-shadow: none !important;
+  letter-spacing: 0.01px;
 }
 
 /* ── Print styles for PDF export ─────────────────────────────── */

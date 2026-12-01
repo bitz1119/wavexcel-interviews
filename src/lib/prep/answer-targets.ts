@@ -61,6 +61,16 @@ const TARGET_PRESETS: Record<
     lengthLabel: "30–60s",
     wordsLabel: "50–80 words",
   },
+  Coding: {
+    signals: ["Approach first", "Correct, readable code", "Time & space complexity"],
+    lengthLabel: "5–15 min",
+    wordsLabel: "Working code + complexity",
+  },
+  Concept: {
+    signals: ["Clear definition", "How it works", "Example or trade-off"],
+    lengthLabel: "45–90s",
+    wordsLabel: "60–120 words",
+  },
 };
 
 /** Heuristic answer target for a question (structure, expected signals, length). */

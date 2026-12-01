@@ -55,6 +55,11 @@ export type ChatComposerProps = {
   submitDisabled?: boolean;
   minLength?: number;
   textareaRef?: RefObject<HTMLTextAreaElement | null>;
+  /**
+   * Coding answers: monospace, no spell-check or auto-capitalisation, Tab indents,
+   * and a taller box. Enter already inserts a newline; Cmd/Ctrl+Enter submits.
+   */
+  codeMode?: boolean;
   /** Receives an imperative control handle (voice start / focus). */
   controlRef?: MutableRefObject<ChatComposerControl | null>;
   className?: string;
@@ -113,6 +118,10 @@ export type ChatComposerProps = {
 
 const MIN_TEXTAREA_PX = 44;
 const MAX_TEXTAREA_PX = 176;
+/** Code answers need room for a whole function. */
+const CODE_MIN_TEXTAREA_PX = 160;
+const CODE_MAX_TEXTAREA_PX = 360;
+const CODE_INDENT = "    ";
 
 function formatCreditDollars(cents: number): string {
   return `$${(Math.max(0, cents) / 100).toFixed(2)}`;
@@ -290,6 +299,7 @@ export function ChatComposer({
   submitDisabled,
   minLength = 1,
   textareaRef,
+  codeMode = false,
   controlRef,
   className,
   compact = false,
@@ -332,15 +342,18 @@ export function ChatComposer({
     };
   });
 
+  const minTextareaPx = codeMode ? CODE_MIN_TEXTAREA_PX : MIN_TEXTAREA_PX;
+  const maxTextareaPx = codeMode ? CODE_MAX_TEXTAREA_PX : MAX_TEXTAREA_PX;
+
   const resizeTextarea = useCallback(() => {
     const el = ref.current;
     if (!el) return;
     el.style.height = "auto";
-    const next = Math.min(Math.max(el.scrollHeight, MIN_TEXTAREA_PX), MAX_TEXTAREA_PX);
+    const next = Math.min(Math.max(el.scrollHeight, minTextareaPx), maxTextareaPx);
     el.style.height = `${next}px`;
     el.style.overflowY =
-      el.scrollHeight > MAX_TEXTAREA_PX || value.includes("\n") ? "auto" : "hidden";
-  }, [ref, value]);
+      el.scrollHeight > maxTextareaPx || value.includes("\n") ? "auto" : "hidden";
+  }, [ref, value, minTextareaPx, maxTextareaPx]);
 
   useEffect(() => {
     const frame = requestAnimationFrame(resizeTextarea);
@@ -430,8 +443,24 @@ export function ChatComposer({
           if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
             event.preventDefault();
             handlePrimary();
+            return;
+          }
+          if (codeMode && event.key === "Tab" && !event.shiftKey && !event.altKey) {
+            // Indent instead of moving focus out of the editor.
+            event.preventDefault();
+            const el = event.currentTarget;
+            const { selectionStart, selectionEnd } = el;
+            const next = `${value.slice(0, selectionStart)}${CODE_INDENT}${value.slice(selectionEnd)}`;
+            onChange(next);
+            requestAnimationFrame(() => {
+              el.selectionStart = el.selectionEnd = selectionStart + CODE_INDENT.length;
+            });
           }
         }}
+        spellCheck={codeMode ? false : undefined}
+        autoCapitalize={codeMode ? "off" : undefined}
+        autoCorrect={codeMode ? "off" : undefined}
+        aria-label={codeMode ? "Code answer" : undefined}
         placeholder={
           aiTokensBlocked
             ? "Add AI tokens to submit answers and use coach voice…"
@@ -442,11 +471,12 @@ export function ChatComposer({
         className={cn(
           "resize-none border-0 bg-transparent shadow-none focus-visible:ring-0 focus-visible:ring-offset-0",
           "!min-h-0 text-sm leading-relaxed text-foreground",
+          codeMode && "font-mono text-[13px] leading-6 [tab-size:4] whitespace-pre overflow-x-auto",
           "placeholder:text-muted-foreground/60",
           "disabled:placeholder:text-muted-foreground/60",
           "overflow-y-auto code-scrollbar",
         )}
-        style={{ minHeight: MIN_TEXTAREA_PX, maxHeight: MAX_TEXTAREA_PX }}
+        style={{ minHeight: minTextareaPx, maxHeight: maxTextareaPx }}
       />
 
       <div

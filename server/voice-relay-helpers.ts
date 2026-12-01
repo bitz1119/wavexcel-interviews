@@ -1,11 +1,20 @@
-// Strong: self-referencing commands unlikely to appear as topic descriptions.
+// Strong: explicit commands to end the whole interview, unlikely to appear as topic
+// descriptions. Must NOT include "that's it" / "I'm done": students end ordinary answers
+// that way, and treating it as "end the interview" stopped a 5-question interview after Q2.
 const STRONG_END_PATTERNS = [
-  /(?:please|let'?s|I\s+want\s+to|can\s+we)\s+end(?:\s+(?:the\s+)?interview)?/i,
-  // Require interview/here, or bare "I'm done" — not "I'm done with this question"
+  // "let's end", "can we end the interview" — but not "we end up with O(n)".
+  /(?:please|let'?s|I\s+want\s+to|can\s+we)\s+end\b(?!\s+(?:up|with)\b)(?:\s+(?:the\s+)?interview)?/i,
   /I'?m\s+done\s+with\s+(?:the\s+)?(?:interview|here)\b/i,
-  /I'?m\s+done(?!\s+with\s+(?:this|that|the)\s+question)\s*[!?.]?\s*$/i,
+  /(?:结束面试|结束吧|面试结束|(?:我们|咱们)?结束(?:答题|这?题|面试)?吧|(?:没有了?|没了)(?:，|,)?结束(?:吧)?)/,
+];
+
+// "That's my answer": closes the current answer, not the interview. The relay ends the
+// interview on these only when no questions are left (e.g. "Anything else?" → "No,
+// that's all from my side."); mid-interview the answer is handled normally.
+const ANSWER_DONE_PATTERNS = [
   /that'?s\s+(?:all|it|everything)\b/i,
-  /(?:结束面试|结束吧|我(?:答|做)完了|就这样吧|面试结束|(?:我们|咱们)?结束(?:答题|这?题|面试)?吧|(?:没有了?|没了)(?:，|,)?结束(?:吧)?|到这(?:里|儿)(?:就)?(?:行了|结束)?吧?)/,
+  /I'?m\s+done(?!\s+with\s+(?:this|that|the)\s+question)\s*[!?.]?\s*$/i,
+  /(?:我(?:答|做)完了|就这样吧|到这(?:里|儿)(?:就)?(?:行了|结束)?吧?)/,
 ];
 
 // Contextual: can appear as natural descriptions when the user is talking ABOUT
@@ -82,6 +91,18 @@ function extractTrailingSentence(text: string): string {
   const words = trimmed.split(/\s+/);
   if (words.length > 5) return words.slice(-5).join(" ");
   return trimmed;
+}
+
+/**
+ * The participant signalled they finished their answer ("…and that's it.", "I'm done.").
+ * Only the trailing sentence counts for longer answers, like {@link isUserEndRequest}.
+ */
+export function isAnswerDoneSignal(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed) return false;
+  const words = trimmed.split(/\s+/);
+  const scope = words.length <= 15 ? trimmed : extractTrailingSentence(trimmed);
+  return ANSWER_DONE_PATTERNS.some((p) => p.test(scope));
 }
 
 export function isUserSkipRequest(text: string): boolean {

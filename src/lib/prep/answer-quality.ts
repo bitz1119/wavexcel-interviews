@@ -370,40 +370,47 @@ export function applyPrepScoreGuardrails<
   return { ...feedback, score: capped, strengths };
 }
 
-/** Rough score when structured LLM JSON is unavailable. */
+/*
+ * Built-in practice feedback, shown without the AI (non-answers) or when the AI
+ * could not respond. It must fit any interview question (technical, viva or HR),
+ * so it never assumes a particular job, company or industry.
+ */
+
+/** The student pasted a prompt or placeholder text instead of answering. */
 export function buildMetaPromptFeedback(responseLanguage: string) {
   const isZh = responseLanguage === "zh";
   return {
     score: 1,
     verdict: isZh ? "未作答，仅粘贴提示语" : "Did not answer — pasted a prompt",
     summary: isZh
-      ? "你提交的是让系统生成参考答案的提示语，并不是你自己的面试回答。请用自己的话直接回答问题（例如自我介绍与求职动机），不要粘贴侧栏或教练的文案。"
-      : "You submitted a prompt asking for a sample answer, not your own response. Answer the interview question in your own words (e.g. intro and motivation)—do not paste sidebar or coach text.",
+      ? "你提交的是让系统生成参考答案的提示语，并不是你自己的回答。请读题后用自己的话直接作答，不要粘贴侧栏或教练的文案。"
+      : "You submitted a prompt asking for a sample answer, not your own response. Read the question and answer it in your own words — do not paste sidebar or coach text.",
     strengths: [] as string[],
     improvements: isZh
       ? [
-          "阅读题目后，用第一人称写 3-5 句自我介绍。",
-          "说明为什么想做美妆 BA，并举一个与客户沟通相关的经历。",
+          "读题后，用第一人称写 3-5 句回答。",
+          "第一句直接回答问题，再用一个具体例子支撑。",
           "不要粘贴「Generate a sample answer…」或参考答案面板中的文字。",
         ]
       : [
           "Read the question and write 3-5 sentences in the first person.",
-          "Explain why you want this BA role with one customer-facing example.",
+          "Answer the question directly first, then back it up with one concrete example.",
           'Do not paste "Generate a sample answer…" or sidebar placeholder text.',
         ],
     missingSignals: isZh
-      ? ["自我介绍", "求职动机", "真实经历细节"]
-      : ["Self-introduction", "Motivation", "Real experience details"],
+      ? ["对问题的直接回答", "具体例子", "你的思路或理由"]
+      : ["A direct answer to the question", "A concrete example", "Your reasoning"],
     resumeLeverage: [] as string[],
     structureSuggestion: isZh
-      ? "结构：我是谁 → 为什么这个岗位 → 一个相关经历。"
-      : "Structure: who you are → why this role → one relevant story.",
+      ? "结构：直接回答 → 解释原因 → 一个具体例子。"
+      : "Structure: direct answer → why → one concrete example.",
     followUpQuestion: "",
     sampleAnswer: "",
     needsUserVerification: [] as string[],
   };
 }
 
+/** Rough 1-9 score from length and structure, used only when the AI could not grade. */
 export function scoreAnswerHeuristically(answerText: string): number {
   if (isNonSubstantiveAnswer(answerText)) return 1;
   if (isMetaPromptOrUiPlaceholderAnswer(answerText)) return 1;
@@ -416,13 +423,16 @@ export function scoreAnswerHeuristically(answerText: string): number {
   if (len < 40) return 3;
 
   let score = 4;
-  if (/我叫|我是|I am|my name|背景|经历|experience|worked/i.test(trimmed)) {
+  // Reasoning: explains why or how, not just what.
+  if (/因为|所以|原因|why|because|so that|therefore|which means|trade-?off/i.test(trimmed)) {
     score += 1;
   }
-  if (/因为|why|想从事|感兴趣|motivat|passion|热爱|美妆|beauty|BA/i.test(trimmed)) {
+  // Evidence: an example, project or experience.
+  if (/例如|比如|案例|项目|经历|for example|for instance|such as|project|experience|worked|built|implemented/i.test(trimmed)) {
     score += 1;
   }
-  if (/例如|比如|for example|客户|customer|销售|达成|result|案例/i.test(trimmed)) {
+  // Outcome or specifics: results, numbers, complexity.
+  if (/结果|提升|降低|result|improved|reduced|increased|\d|O\([^)]*\)/i.test(trimmed)) {
     score += 1;
   }
   if (len >= 120) score += 1;
@@ -431,39 +441,44 @@ export function scoreAnswerHeuristically(answerText: string): number {
   return Math.min(9, Math.max(2, score));
 }
 
+/** The student repeated the coach's tips instead of answering. */
 export function buildCoachEchoFeedback(responseLanguage: string) {
   const isZh = responseLanguage === "zh";
   return {
     score: 2,
     verdict: isZh ? "未作答，仅复述建议" : "Did not answer — repeated coaching tips",
     summary: isZh
-      ? "你的回复是在重复教练建议或描述“应该怎么做”，并没有针对题目情境给出你会说的具体话术或行动。请直接进入角色，用第一人称回答顾客。"
-      : "You repeated coaching tips or described what you should do, without answering the scenario in your own words. Respond in-role with the exact words and actions you would use.",
+      ? "你的回复是在重复教练建议或描述“应该怎么做”，并没有真正回答题目。请直接作答，就像在面试官面前一样。"
+      : "You repeated coaching tips or described what you should do, without actually answering the question. Answer it directly, as you would in front of the interviewer.",
     strengths: [] as string[],
     improvements: isZh
       ? [
-          "不要复述上轮反馈；直接模拟 BA 对顾客说的话。",
-          "针对题干里的具体情境（如“随便看看”）给出 2-3 句完整话术。",
-          "可结合简历举一个简短例子，但主体必须是情境应对。",
+          "不要复述上轮反馈，直接回答题目。",
+          "用 2-3 句完整的话回应题目里的具体要求。",
+          "补充一个具体例子或你的推理过程。",
         ]
       : [
-          "Do not repeat prior feedback — speak as the BA to the customer.",
-          "Give 2-3 complete sentences for the exact scenario in the question.",
-          "Optional: one brief resume tie-in, but the core must be the scenario response.",
+          "Do not repeat prior feedback — answer the question itself.",
+          "Give 2-3 complete sentences that respond to exactly what was asked.",
+          "Add one concrete example or walk through your reasoning.",
         ],
     missingSignals: isZh
-      ? ["情境中的具体话术", "可观察的服务行动", "与题干直接对应"]
-      : ["Concrete script for the scenario", "Observable service actions", "Direct question alignment"],
+      ? ["对问题的直接回答", "具体例子", "与题目直接对应"]
+      : ["A direct answer", "A concrete example", "Direct question alignment"],
     resumeLeverage: [] as string[],
     structureSuggestion: isZh
-      ? "结构：面对顾客的第一句话 → 如何破冰/提问 → 如何自然引出需求或推荐。"
-      : "Structure: opening line to the customer → how you engage → how you surface needs or recommend.",
+      ? "结构：直接回答 → 解释原因 → 一个具体例子。"
+      : "Structure: direct answer → why → one concrete example.",
     followUpQuestion: "",
     sampleAnswer: "",
     needsUserVerification: [] as string[],
   };
 }
 
+/**
+ * Used when the AI coach could not respond (e.g. the provider was overloaded).
+ * Says so plainly: the score is only a rough automatic estimate.
+ */
 export function buildHeuristicFeedback(
   answerText: string,
   responseLanguage: string,
@@ -481,32 +496,36 @@ export function buildHeuristicFeedback(
     return buildNonSubstantiveFeedback(answerText, responseLanguage);
   }
 
+  const unavailable = isZh
+    ? "AI 教练暂时繁忙，未能完整点评这次回答，下面的分数只是根据长度和结构的粗略估计。请稍后重新提交，获取完整反馈。"
+    : "The AI coach was busy and couldn't review this answer in full, so the score is only a rough automatic estimate from length and structure. Submit again in a minute for full feedback.";
+
   if (score <= 4) {
     return {
       score,
-      verdict: isZh ? "回答过短" : "Answer too brief",
+      verdict: isZh ? "快速检查：回答偏短" : "Quick check: answer is short",
       summary: isZh
-        ? "你已开始回应问题，但内容还太短。下一步请补充自我介绍、求职动机，并举一个与客户沟通相关的具体例子。"
-        : "You started on the question but the answer is still too short. Add a brief intro, your motivation, and one concrete customer-facing example.",
+        ? `${unavailable} 目前回答偏短：请直接回答问题，并补充原因和一个具体例子。`
+        : `${unavailable} For now, the answer looks short: answer the question directly, then add your reasoning and one concrete example.`,
       strengths: [] as string[],
       improvements: isZh
         ? [
-            "用 1-2 句话介绍你的背景。",
-            "说明为什么想做美妆 BA。",
-            "举一个与客户沟通相关的具体例子。",
+            "第一句直接回答问题。",
+            "解释原因或思路，而不只是给出结论。",
+            "补充一个具体例子：项目、代码或亲身经历。",
           ]
         : [
-            "Add a 1-2 sentence background intro.",
-            "Explain why you want this BA role.",
-            "Include one concrete customer-facing example.",
+            "Answer the question directly in your first sentence.",
+            "Explain why or how, not just what.",
+            "Add one concrete example: a project, code you wrote, or an experience.",
           ],
       missingSignals: isZh
-        ? ["完整自我介绍", "求职动机", "可验证的经历细节"]
-        : ["Full intro", "Motivation", "Verifiable experience details"],
+        ? ["推理过程", "具体例子"]
+        : ["Reasoning", "A concrete example"],
       resumeLeverage: [] as string[],
       structureSuggestion: isZh
-        ? "结构：我是谁 → 为什么想做这份工作 → 一个相关经历。"
-        : "Structure: who you are → why this role → one relevant story.",
+        ? "结构：直接回答 → 解释原因 → 一个具体例子。"
+        : "Structure: direct answer → why → one concrete example.",
       followUpQuestion: "",
       sampleAnswer: "",
       needsUserVerification: [] as string[],
@@ -515,69 +534,65 @@ export function buildHeuristicFeedback(
 
   return {
     score,
-    verdict: isZh ? "有基础，可再打磨" : "Solid start, room to sharpen",
-    summary: isZh
-      ? "你的回答已覆盖部分要点，但结构还不够清晰，证据也偏弱。建议用「我是谁 → 为什么这个岗位 → 一个具体案例」重新组织，并补充一个可量化的结果。"
-      : "You hit part of the question, but the structure and evidence are still light. Reorganize as who you are → why this role → one concrete story with a measurable result.",
+    verdict: isZh ? "快速检查：有基础" : "Quick check: solid start",
+    summary: unavailable,
     strengths: isZh
-      ? ["已开始回应面试问题，而不是跑题或测试设备。"]
-      : ["You addressed the interview question rather than going off-topic."],
+      ? ["回答针对题目，篇幅也足够展开。"]
+      : ["You addressed the question with a reasonably full answer."],
     improvements: isZh
       ? [
-          "开头用一句话概括你的定位与相关经验。",
-          "补充一个可量化的结果或客户案例。",
-          "把动机与目标品牌/岗位更紧密地联系起来。",
+          "开头一句话直接给出结论。",
+          "用一个具体例子或数据支撑你的观点。",
+          "说明取舍或边界情况，体现思考深度。",
         ]
       : [
-          "Open with a one-sentence positioning statement.",
-          "Add one measurable result or customer story.",
-          "Tie motivation more directly to this brand and role.",
+          "Lead with a one-sentence direct answer.",
+          "Support it with one concrete example or number.",
+          "Mention a trade-off or edge case to show depth.",
         ],
-    missingSignals: isZh
-      ? ["更具体的客户转化或销售成果", "与 JD 高度匹配的能力点"]
-      : ["More specific customer or sales outcomes", "Clearer JD alignment"],
-    resumeLeverage: isZh
-      ? ["从简历中挑选 1-2 条与美妆零售/客户沟通最相关的经历展开。"]
-      : ["Pull 1-2 resume bullets most relevant to beauty retail and customer communication."],
+    missingSignals: [] as string[],
+    resumeLeverage: [] as string[],
     structureSuggestion: isZh
-      ? "结构：我是谁 → 为什么这个岗位 → 一个 STAR 案例 → 我能带来的价值。"
-      : "Structure: who you are → why this role → one STAR story → value you bring.",
+      ? "结构：直接回答 → 解释原因 → 一个具体例子 → 取舍或总结。"
+      : "Structure: direct answer → why → one concrete example → trade-offs or summary.",
     followUpQuestion: "",
     sampleAnswer: "",
     needsUserVerification: [] as string[],
   };
 }
 
+/** Greeting, mic check or unrelated chat instead of an answer. */
 export function buildNonSubstantiveFeedback(
   answerText: string,
   responseLanguage: string,
 ) {
+  void answerText;
   const isZh = responseLanguage === "zh";
   return {
     score: 1,
     verdict: isZh ? "未回答问题" : "Did not answer the question",
     summary: isZh
-      ? "你这句话只是在确认能否听到，并没有回答面试问题。请直接介绍自己，并说明为什么想从事这份工作。"
-      : "This was only a connectivity check, not an answer to the interview question. Introduce yourself and explain why you want this role.",
+      ? "这句话只是打招呼或确认能否听到，并没有回答面试问题。请直接回答题目。"
+      : "This was a greeting or connectivity check, not an answer to the interview question. Go ahead and answer the question directly.",
     strengths: [] as string[],
     improvements: isZh
       ? [
-          "先简要介绍你的背景（1-2 句）。",
-          "说明你为什么对美妆 BA 岗位感兴趣。",
-          "结合简历举一个与客户沟通相关的具体例子。",
+          "第一句直接回答问题。",
+          "解释你的思路或原因。",
+          "补充一个具体例子：项目、代码或亲身经历。",
         ]
       : [
-          "Open with a brief background (1-2 sentences).",
-          "Explain why you are interested in this BA role.",
-          "Add one concrete customer-facing example from your resume.",
+          "Answer the question directly in your first sentence.",
+          "Explain your reasoning.",
+          "Add one concrete example: a project, code you wrote, or an experience.",
         ],
     missingSignals: isZh
-      ? ["自我介绍", "求职动机", "与岗位相关的经历或优势"]
-      : ["Self-introduction", "Motivation for the role", "Relevant experience"],
+      ? ["对问题的直接回答", "推理过程", "具体例子"]
+      : ["A direct answer to the question", "Reasoning", "A concrete example"],
     resumeLeverage: [] as string[],
     structureSuggestion: isZh
-      ? "结构建议：我是谁 → 为什么想做这份工作 → 一个相关经历 → 我能带来的价值。"
-      : "Structure: who you are → why this role → one relevant story → value you bring.",
+      ? "结构：直接回答 → 解释原因 → 一个具体例子。"
+      : "Structure: direct answer → why → one concrete example.",
     followUpQuestion: "",
     sampleAnswer: "",
     needsUserVerification: [] as string[],
