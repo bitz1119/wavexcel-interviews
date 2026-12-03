@@ -38,7 +38,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
               <ProjectProvider>
                 <ThemeProvider
                   attribute="class"
-                  defaultTheme="dark"
+                  defaultTheme="light"
                   enableSystem
                 >
                   {children}

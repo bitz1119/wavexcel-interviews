@@ -44,7 +44,7 @@ export function AuralLogo({ size = 32, className }: AuralLogoProps) {
   );
 }
 
-/** "WaveXcel" wordmark in bold italic Poppins with a gradient X, matching wavexcel.in. */
+/** "WaveXcel" wordmark: bold italic with a gradient X (brand gradient kept from wavexcel.in). */
 export function WaveXcelWordmark({ className }: { className?: string }) {
   return (
     <span className={cn("font-heading text-[17px] font-extrabold italic tracking-tight", className)}>
