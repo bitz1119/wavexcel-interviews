@@ -4,76 +4,79 @@
 
 @layer base {
   /*
-   * WaveXcel theme, matched to wavexcel.in:
-   * deep navy #00031C · soft white #F4F7FF · indigo #4A56FF · lavender #959EFE · glow #3973E9
-   * Dark is the default (like the website); light mode keeps the same accents.
+   * WaveXcel theme in a clean, FabricHQ-like style:
+   * white page · ink #222 · purple #7C40DE (tints #E9D7FF → #B480F5) · muted #766D7A.
+   * Light is the default; dark mode uses the same purple on deep navy (#141724 panels).
    */
   :root {
-    --background: 228 60% 98%;
-    --foreground: 234 100% 7%;
+    --background: 0 0% 100%;
+    --foreground: 0 0% 13%;
 
     --card: 0 0% 100%;
-    --card-foreground: 234 100% 7%;
+    --card-foreground: 0 0% 13%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 234 100% 7%;
+    --popover-foreground: 0 0% 13%;
 
-    --primary: 236 100% 64%;
+    --primary: 263 71% 56%;
     --primary-foreground: 0 0% 100%;
 
-    --secondary: 235 100% 95%;
-    --secondary-foreground: 236 60% 30%;
+    --secondary: 267 100% 97%;
+    --secondary-foreground: 263 55% 38%;
 
-    --muted: 230 45% 94%;
-    --muted-foreground: 235 15% 40%;
+    --muted: 270 14% 96%;
+    --muted-foreground: 282 6% 45%;
 
-    --accent: 235 100% 95%;
-    --accent-foreground: 236 70% 35%;
+    --accent: 267 100% 96%;
+    --accent-foreground: 263 60% 40%;
 
-    --destructive: 0 75% 42%;
+    --destructive: 0 72% 48%;
     --destructive-foreground: 0 0% 100%;
 
-    --border: 232 35% 88%;
-    --input: 232 35% 88%;
-    --ring: 236 100% 64%;
+    --border: 270 9% 91%;
+    --input: 270 9% 88%;
+    --ring: 263 71% 56%;
 
-    --lavender: 236 70% 52%;
-    --glow: 220 80% 57%;
+    --lavender: 263 71% 56%;
+    --glow: 267 85% 73%;
 
-    --radius: 0.875rem;
+    /* Instrument Serif is display-only; UI headings use the body face. */
+    --font-heading: var(--font-body);
+
+    --radius: 0.625rem;
   }
 
   .dark {
-    --background: 234 100% 5%;
-    --foreground: 224 100% 98%;
+    --background: 230 29% 7%;
+    --foreground: 240 20% 97%;
 
-    --card: 235 64% 9%;
-    --card-foreground: 224 100% 98%;
+    --card: 229 29% 11%;
+    --card-foreground: 240 20% 97%;
 
-    --popover: 235 64% 9%;
-    --popover-foreground: 224 100% 98%;
+    --popover: 229 29% 11%;
+    --popover-foreground: 240 20% 97%;
 
-    --primary: 236 100% 64%;
+    --primary: 263 80% 64%;
     --primary-foreground: 0 0% 100%;
 
-    --secondary: 235 45% 15%;
-    --secondary-foreground: 224 100% 98%;
+    --secondary: 229 25% 16%;
+    --secondary-foreground: 240 20% 97%;
 
-    --muted: 235 45% 13%;
-    --muted-foreground: 233 35% 74%;
+    --muted: 229 25% 14%;
+    --muted-foreground: 230 12% 68%;
 
-    --accent: 235 50% 17%;
-    --accent-foreground: 235 98% 85%;
+    --accent: 263 40% 20%;
+    --accent-foreground: 267 85% 83%;
 
-    --destructive: 0 91% 71%;
+    --destructive: 0 84% 66%;
     --destructive-foreground: 0 0% 100%;
 
-    --border: 235 40% 18%;
-    --input: 235 40% 20%;
-    --ring: 235 98% 79%;
+    --border: 226 17% 22%;
+    --input: 226 17% 25%;
+    --ring: 263 80% 70%;
 
-    --lavender: 235 98% 79%;
-    --glow: 220 80% 57%;
+    --lavender: 267 85% 78%;
+    --glow: 263 80% 64%;
   }
 }
 
@@ -156,25 +159,25 @@
 /* ── Force light theme during PDF capture ────────────────────── */
 .pdf-capture,
 .pdf-capture * {
-  --background: 40 15% 97%;
-  --foreground: 0 0% 20%;
+  --background: 0 0% 100%;
+  --foreground: 0 0% 13%;
   --card: 0 0% 100%;
-  --card-foreground: 0 0% 20%;
+  --card-foreground: 0 0% 13%;
   --popover: 0 0% 100%;
-  --popover-foreground: 0 0% 20%;
-  --primary: 19 56% 40%;
+  --popover-foreground: 0 0% 13%;
+  --primary: 263 71% 56%;
   --primary-foreground: 0 0% 100%;
-  --secondary: 138 31% 87%;
-  --secondary-foreground: 138 25% 23%;
-  --muted: 45 22% 89%;
-  --muted-foreground: 0 0% 29%;
-  --accent: 25 77% 88%;
-  --accent-foreground: 23 57% 18%;
-  --destructive: 0 75% 42%;
+  --secondary: 267 100% 97%;
+  --secondary-foreground: 263 55% 38%;
+  --muted: 270 14% 96%;
+  --muted-foreground: 282 6% 45%;
+  --accent: 267 100% 96%;
+  --accent-foreground: 263 60% 40%;
+  --destructive: 0 72% 48%;
   --destructive-foreground: 0 0% 100%;
-  --border: 41 16% 80%;
-  --input: 41 16% 80%;
-  --ring: 19 56% 40%;
+  --border: 270 9% 91%;
+  --input: 270 9% 88%;
+  --ring: 263 71% 56%;
   color-scheme: light;
 }
 
@@ -195,17 +198,17 @@
 @media print {
   :root {
     color-scheme: light !important;
-    --background: 40 15% 97%;
-    --foreground: 0 0% 20%;
+    --background: 0 0% 100%;
+    --foreground: 0 0% 13%;
     --card: 0 0% 100%;
-    --card-foreground: 0 0% 20%;
-    --primary: 19 56% 40%;
+    --card-foreground: 0 0% 13%;
+    --primary: 263 71% 56%;
     --primary-foreground: 0 0% 100%;
-    --secondary: 138 31% 87%;
-    --secondary-foreground: 138 25% 23%;
-    --muted: 45 22% 89%;
-    --muted-foreground: 0 0% 29%;
-    --border: 41 16% 80%;
+    --secondary: 267 100% 97%;
+    --secondary-foreground: 263 55% 38%;
+    --muted: 270 14% 96%;
+    --muted-foreground: 282 6% 45%;
+    --border: 270 9% 91%;
   }
 
   html,
@@ -281,7 +284,7 @@
 
 /* ── wavexcel.in signature elements ──────────────────────────── */
 @layer components {
-  /* Small lavender label flanked by thin lines, e.g. "— A.I Driven —". */
+  /* Small purple label flanked by thin lines, e.g. "— Subject Library —". */
   .wx-eyebrow {
     @apply inline-flex items-center gap-3 font-heading text-sm font-normal;
     color: hsl(var(--lavender));
@@ -297,12 +300,15 @@
     background: linear-gradient(90deg, hsl(var(--primary)), transparent);
   }
 
-  /* Two-tone headline: the <span> part is muted lavender, as on the website. */
+  /* Display headline in Instrument Serif; the <span class="wx-soft"> part is italic purple. */
   .wx-headline {
-    @apply font-heading font-semibold tracking-tight text-foreground;
+    @apply font-display font-normal text-foreground;
+    letter-spacing: -0.02em;
+    line-height: 1.05;
   }
   .wx-headline .wx-soft {
-    color: hsl(var(--lavender) / 0.85);
+    font-style: italic;
+    color: hsl(var(--primary));
   }
 
   /* Soft blue glow used on pill buttons and highlighted cards. */
