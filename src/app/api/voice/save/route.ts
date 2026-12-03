@@ -8,7 +8,8 @@ import { supabaseAdmin } from "@/lib/supabase/admin";
 import { NextResponse } from "next/server";
 import { publicRateLimit } from "@/lib/public-rate-limit";
 import { getRouteUser } from "@/server/route-user";
-import { sessionAccessError } from "@/server/session-access";
+import { getSessionAccess } from "@/server/session-access";
+import { SNAPSHOT_GRACE_MS } from "@/lib/session-write-guard";
 import {
   handleVoiceSave,
   type ActivitySegment,
@@ -17,6 +18,8 @@ import {
   type VoiceSaveOps,
   type VoiceSavePayload,
   normalizeVoiceRole,
+  participantVoiceSave,
+  type ParticipantSaveSession,
 } from "./logic";
 
 /** AI and network calls can be slow; lets hosts such as Vercel allow up to 5 minutes. */
@@ -122,8 +125,13 @@ export async function POST(req: Request) {
   if (!payload || typeof payload !== "object") {
     return NextResponse.json({ error: "Invalid request body" }, { status: 400 });
   }
-  const denied = await sessionAccessError(payload.sessionId, await getRouteUser());
-  if (denied) return denied;
+  if (typeof payload.sessionId !== "string" || !payload.sessionId) {
+    return NextResponse.json({ error: "sessionId is required" }, { status: 400 });
+  }
+  const access = await getSessionAccess(payload.sessionId, { user: await getRouteUser() }).catch(() => null);
+  if (!access) {
+    return NextResponse.json({ error: "You do not have access to this interview session." }, { status: 403 });
+  }
 
   if (Array.isArray(payload.messages)) {
     if (payload.messages.length > MAX_MESSAGES_PER_SAVE) {
@@ -136,6 +144,20 @@ export async function POST(req: Request) {
         role: normalizeVoiceRole(m.role),
         content: m.content.slice(0, MAX_MESSAGE_CHARS),
       }));
+  }
+
+  if (access === "participant") {
+    const { data: session } = await supabaseAdmin
+      .from("sessions")
+      .select("status, completedAt, modeUsed, interview:interviews!inner(voiceEnabled)")
+      .eq("id", payload.sessionId)
+      .single();
+    const checked = participantVoiceSave(
+      payload,
+      (session as ParticipantSaveSession | null) ?? null,
+      SNAPSHOT_GRACE_MS,
+    );
+    if (!checked.ok) return NextResponse.json({ error: checked.error }, { status: checked.status });
   }
 
   const result = await handleVoiceSave(payload, voiceSaveOps);

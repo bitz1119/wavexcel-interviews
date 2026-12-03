@@ -8,7 +8,7 @@ process.env.SUPABASE_SERVICE_ROLE_KEY = "test-key";
 test("real media routers merge checkpoints, preserve finals, recover storage and propagate failures", async (t) => {
   const originalFetch = globalThis.fetch;
   const first = { path: "session/2026-09-10T01-00-00-000Z-camera.jpg", url: "old", timestamp: "2026-09-10T01:00:00.000Z", type: "camera" as const };
-  let row: Record<string, unknown> = { audioRecordingUrl: "session/audio.webm", audioRecordings: [], screenshots: [first], startedAt: "2026-09-10T01:00:00.000Z" };
+  let row: Record<string, unknown> = { audioRecordingUrl: "session/audio.webm", audioRecordings: [], screenshots: [first], startedAt: "2026-09-10T01:00:00.000Z", status: "IN_PROGRESS" };
   let readFailure = false, writeFailure = false, allowed = true, storageFailure = false;
   const writes: Record<string, unknown>[] = [];
   const storageRequests: string[] = [];

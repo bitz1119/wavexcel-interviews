@@ -31,10 +31,25 @@ export function canReopenSession(input: ReopenSessionCandidate): boolean {
 }
 
 /**
+ * Whether the session page may run in owner preview mode (no onboarding, proctoring or video).
+ *
+ * `preview=true` in the URL is only a request: a candidate can add it to their own session link.
+ * Preview mode is granted only when the server confirmed the viewer owns the interview
+ * (`session.getById` → `viewerIsOwner`).
+ */
+export function resolveOwnerPreview(input: {
+  previewRequested: boolean;
+  viewerIsOwner: unknown;
+}): boolean {
+  return input.previewRequested && input.viewerIsOwner === true;
+}
+
+/**
  * Builds the candidate-facing URL that resumes an existing session.
  *
  * `preview=true` mirrors how "Test as candidate" opened the session in the first place: it skips
- * onboarding and leaves anti-cheating and video off. `resume=true` additionally skips the preview
+ * onboarding and leaves anti-cheating and video off. The page honours it only for viewers the
+ * server confirms as owners (see resolveOwnerPreview). `resume=true` additionally skips the preview
  * tour, which would otherwise replay before every re-entry.
  */
 export function buildReopenSessionUrl(input: {

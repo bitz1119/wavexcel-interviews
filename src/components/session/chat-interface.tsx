@@ -41,6 +41,7 @@ import {
     Save,
     X
 } from "lucide-react";
+import { CHAT_NEXT_TRANSITION, CHAT_PREVIOUS_TRANSITION } from "@/lib/chat-transitions";
 import { useTheme } from "next-themes";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -67,10 +68,6 @@ interface Interview {
 
 const aiGreetingRequested = new Set<string>();
 
-const CHAT_PREVIOUS_TRANSITION =
-  "[I'd like to go back to the previous question and add more to my answer.]";
-const CHAT_NEXT_TRANSITION =
-  "[I'd like to move on to the next question.]";
 
 export function ChatInterface({
   sessionId,

@@ -3,7 +3,16 @@ import { createLogger } from "@/lib/logger";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
 import { assertMinRole, filterAccessibleProjectIds, getEffectiveProjectRole, hasProjectAccess, protectedProcedure, publicProcedure, router, type MemberRole } from "../trpc";
-import { issueSessionCookie, requireSessionAccess } from "../session-access";
+import { isSessionOwner, issueSessionCookie, requireSessionAccess, type SessionAccess } from "../session-access";
+import { isAllowedParticipantSystemMessage } from "@/lib/chat-transitions";
+import {
+  MAX_VIOLATION_LOG_ENTRIES,
+  RECORDING_GRACE_MS,
+  SNAPSHOT_GRACE_MS,
+  sessionWriteAllowed,
+  stampViolation,
+  VIOLATION_REPORTS_PER_MINUTE,
+} from "@/lib/session-write-guard";
 import { takeToken } from "@/lib/public-rate-limit";
 import { interviewForParticipant } from "@/lib/code-runner/test-cases";
 
@@ -27,6 +36,32 @@ function assertSessionCreateAllowed(ip: string | undefined, studentKey: string) 
 }
 
 const log = createLogger("router/session");
+
+type SessionDb = typeof import("@/lib/supabase/admin").supabaseAdmin;
+
+/**
+ * Participants may only write while their session is live (plus a short grace
+ * after completion for the final flushes). Owners are not restricted here.
+ */
+async function assertParticipantCanWrite(
+  supabase: SessionDb,
+  sessionId: string,
+  access: SessionAccess,
+  graceMs = 0,
+): Promise<void> {
+  const { data, error } = await supabase
+    .from("sessions")
+    .select("status, completedAt")
+    .eq("id", sessionId)
+    .single();
+  if (error && error.code !== "PGRST116") {
+    throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: error.message });
+  }
+  if (!data) throw new TRPCError({ code: "NOT_FOUND" });
+  if (access === "participant" && !sessionWriteAllowed(data, graceMs)) {
+    throw new TRPCError({ code: "BAD_REQUEST", message: "Session is no longer active" });
+  }
+}
 
 export const sessionRouter = router({
   create: publicProcedure
@@ -290,10 +325,18 @@ export const sessionRouter = router({
         throw new TRPCError({ code: "NOT_FOUND" });
       }
 
+      // Owner "Test as candidate" sessions also hold a participant cookie, so the
+      // cookie alone can't tell them apart from a real candidate. The session
+      // page only enables preview mode (no proctoring) when this is true.
+      const viewerIsOwner =
+        access === "owner" ||
+        (!!ctx.user && (await isSessionOwner(input.id, ctx.user.id, ctx.supabase)));
+
       if (access === "participant") {
         // Students must not see the AI evaluation or integrity log of their own session.
         return {
           ...session,
+          viewerIsOwner,
           interview: interviewForParticipant(session.interview),
           summary: null,
           insights: null,
@@ -303,7 +346,7 @@ export const sessionRouter = router({
           codeResults: {},
         };
       }
-      return session;
+      return { ...session, viewerIsOwner };
     }),
 
   sendMessage: publicProcedure
@@ -319,7 +362,16 @@ export const sessionRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      await requireSessionAccess(input.sessionId, ctx);
+      const access = await requireSessionAccess(input.sessionId, ctx);
+      // SYSTEM turns steer the interviewer and the report, so a participant may
+      // only record the fixed question-navigation markers the chat UI sends.
+      if (
+        access === "participant" &&
+        input.internal &&
+        !isAllowedParticipantSystemMessage(input.content)
+      ) {
+        throw new TRPCError({ code: "FORBIDDEN", message: "Internal messages are not allowed" });
+      }
       const { data: session } = await ctx.supabase
         .from("sessions")
         .select("id, status, startedAt, lastActivityAt, activitySegments, interviewId")
@@ -372,16 +424,8 @@ export const sessionRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      await requireSessionAccess(input.sessionId, ctx);
-      const { data: session } = await ctx.supabase
-        .from("sessions")
-        .select("id")
-        .eq("id", input.sessionId)
-        .single();
-
-      if (!session) {
-        throw new TRPCError({ code: "NOT_FOUND" });
-      }
+      const access = await requireSessionAccess(input.sessionId, ctx);
+      await assertParticipantCanWrite(ctx.supabase, input.sessionId, access, SNAPSHOT_GRACE_MS);
 
       const { data: existing } = await ctx.supabase
         .from("messages")
@@ -455,16 +499,8 @@ export const sessionRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      await requireSessionAccess(input.sessionId, ctx);
-      const { data: session } = await ctx.supabase
-        .from("sessions")
-        .select("id")
-        .eq("id", input.sessionId)
-        .single();
-
-      if (!session) {
-        throw new TRPCError({ code: "NOT_FOUND" });
-      }
+      const access = await requireSessionAccess(input.sessionId, ctx);
+      await assertParticipantCanWrite(ctx.supabase, input.sessionId, access, SNAPSHOT_GRACE_MS);
 
       const { data: existing } = await ctx.supabase
         .from("messages")
@@ -534,7 +570,8 @@ export const sessionRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      await requireSessionAccess(input.sessionId, ctx);
+      const access = await requireSessionAccess(input.sessionId, ctx);
+      await assertParticipantCanWrite(ctx.supabase, input.sessionId, access);
       await ctx.supabase
         .from("sessions")
         .update({
@@ -605,20 +642,48 @@ export const sessionRouter = router({
     )
     .mutation(async ({ ctx, input }) => {
       await requireSessionAccess(input.sessionId, ctx);
+      if (!takeToken(`anti-cheating:${input.sessionId}`, VIOLATION_REPORTS_PER_MINUTE, 60_000)) {
+        throw new TRPCError({ code: "TOO_MANY_REQUESTS", message: "Too many integrity events" });
+      }
+      const entry = stampViolation(input.violation);
+
+      // Atomic append (jsonb ||) that also refuses finished sessions; see
+      // migration 010. Falls back to read-modify-write if it isn't deployed yet.
+      const { data: outcome, error } = await ctx.supabase.rpc("append_anti_cheating_violation", {
+        p_session_id: input.sessionId,
+        p_violation: entry,
+        p_max_entries: MAX_VIOLATION_LOG_ENTRIES,
+      });
+      if (!error) {
+        if (outcome === "not_found") {
+          throw new TRPCError({ code: "NOT_FOUND", message: "Session not found" });
+        }
+        if (outcome === "inactive") {
+          throw new TRPCError({ code: "BAD_REQUEST", message: "Session is no longer active" });
+        }
+        return outcome === "capped" ? { success: true, capped: true } : { success: true };
+      }
+      if (error.code !== "PGRST202" && error.code !== "42883") {
+        throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "Could not record event" });
+      }
+
       const { data: session } = await ctx.supabase
         .from("sessions")
-        .select("antiCheatingLog")
+        .select("antiCheatingLog, status, completedAt")
         .eq("id", input.sessionId)
         .single();
 
       if (!session) {
         throw new TRPCError({ code: "NOT_FOUND", message: "Session not found" });
       }
+      if (!sessionWriteAllowed(session)) {
+        throw new TRPCError({ code: "BAD_REQUEST", message: "Session is no longer active" });
+      }
 
       const log = Array.isArray(session.antiCheatingLog) ? session.antiCheatingLog : [];
       // Bound the log so a misbehaving client can't grow it without limit.
-      if (log.length >= 500) return { success: true, capped: true };
-      log.push(input.violation);
+      if (log.length >= MAX_VIOLATION_LOG_ENTRIES) return { success: true, capped: true };
+      log.push(entry);
 
       await ctx.supabase
         .from("sessions")
@@ -781,7 +846,9 @@ export const sessionRouter = router({
       }),
     )
     .mutation(async ({ ctx, input }) => {
-      await requireSessionAccess(input.sessionId, ctx);
+      const access = await requireSessionAccess(input.sessionId, ctx);
+      // Recordings finish uploading as the session ends, hence the longer grace.
+      await assertParticipantCanWrite(ctx.supabase, input.sessionId, access, RECORDING_GRACE_MS);
       const needsExistingMedia =
         input.screenshots !== undefined || input.audioRecordingUrl !== undefined;
       const { data: storedSession, error: mediaReadError } = needsExistingMedia
