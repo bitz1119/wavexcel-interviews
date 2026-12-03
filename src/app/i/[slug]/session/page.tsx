@@ -15,7 +15,7 @@ import {
 } from "@/components/session/session-ended-screen";
 import type { InterviewContext } from "@/hooks/use-voice";
 import { DEFAULT_FOLLOW_UP_DEPTH } from "@/lib/follow-up-depth";
-import { REOPEN_SESSION_PARAM } from "@/lib/session-reopen";
+import { REOPEN_SESSION_PARAM, resolveOwnerPreview } from "@/lib/session-reopen";
 import { buildSessionResumeState } from "@/lib/session-resume";
 import { trpc } from "@/lib/trpc/client";
 import dynamic from "next/dynamic";
@@ -40,24 +40,15 @@ export default function SlugSessionPage() {
   const slug = params.slug as string;
   const sidParam = searchParams.get("sid");
 
-  const isPreview = searchParams.get("preview") === "true";
+  const previewRequested = searchParams.get("preview") === "true";
   const previewQuestionId = searchParams.get("question");
-  /**
-   * Re-entry into a session already underway (from the owner's Sessions tab). The tour explains an
-   * interface they have already been using, so replaying it just stands between them and the
-   * session. Scoped to preview links so it cannot skip a real candidate's device checks.
-   */
-  const isReopened =
-    isPreview && searchParams.get(REOPEN_SESSION_PARAM) === "true";
 
   const [completed, setCompleted] = useState(false);
   const [completionReason, setCompletionReason] = useState<
     SessionEndReason | undefined
   >();
-  const [onboardingDone, setOnboardingDone] = useState(isPreview);
-  const [previewTourDone, setPreviewTourDone] = useState(
-    Boolean(previewQuestionId) || isReopened,
-  );
+  const [onboardingDone, setOnboardingDone] = useState(false);
+  const [previewTourDone, setPreviewTourDone] = useState(false);
 
   const handleComplete = (reason?: SessionEndReasonInput) => {
     setCompletionReason(normalizeSessionEndReason(reason));
@@ -85,6 +76,22 @@ export default function SlugSessionPage() {
     }
   }, [sessionId, session.isError, slug, router]);
 
+  /**
+   * Owner preview skips onboarding, device checks, proctoring and video. The `preview` query param
+   * is only a request; the server decides whether this viewer owns the interview, so a candidate
+   * adding `preview=true` to their own link still gets a proctored session.
+   */
+  const isPreview = resolveOwnerPreview({
+    previewRequested,
+    viewerIsOwner: (session.data as { viewerIsOwner?: unknown } | undefined)?.viewerIsOwner,
+  });
+  /**
+   * Re-entry into a session already underway (from the owner's Sessions tab). The tour explains an
+   * interface they have already been using, so replaying it just stands between them and the
+   * session. Scoped to owner previews so it cannot skip a real candidate's device checks.
+   */
+  const isReopened = isPreview && searchParams.get(REOPEN_SESSION_PARAM) === "true";
+
 
   if (interview.isLoading || session.isLoading || !interview.data || !session.data) {
     return <PreparingScreen />;
@@ -95,7 +102,7 @@ export default function SlugSessionPage() {
     return <SessionEndedScreen reason={completionReason} />;
   }
 
-  if (!onboardingDone) {
+  if (!onboardingDone && !isPreview) {
     return (
       <IntervieweeOnboarding
         interviewTitle={interview.data.title}
@@ -122,7 +129,8 @@ export default function SlugSessionPage() {
 
   const useVoice = interview.data.voiceEnabled;
 
-  const showPreviewTour = isPreview && !previewTourDone && useVoice;
+  const showPreviewTour =
+    isPreview && !previewTourDone && !previewQuestionId && !isReopened && useVoice;
   const antiCheatingEnabled = !isPreview && !!interview.data.antiCheatingEnabled;
 
   // Show mock tour interface before loading the real session

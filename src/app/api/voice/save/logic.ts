@@ -1,3 +1,5 @@
+import { sessionWriteAllowed } from "@/lib/session-write-guard";
+
 export type VoiceSavePayload = {
   sessionId?: string;
   messages?: Array<{
@@ -16,6 +18,39 @@ export type VoiceSavePayload = {
  */
 export function normalizeVoiceRole(role: unknown): "user" | "assistant" {
   return typeof role === "string" && role.toLowerCase() === "assistant" ? "assistant" : "user";
+}
+
+/** Session fields used to decide what a participant may still save. */
+export type ParticipantSaveSession = {
+  status?: string | null;
+  completedAt?: string | null;
+  modeUsed?: string | null;
+  interview?: { voiceEnabled?: boolean | null } | null;
+};
+
+/**
+ * Applies participant restrictions to a voice save.
+ *
+ * - Nothing can be saved once the session is over (short grace for the final flush).
+ * - Interviewer (assistant) turns are only accepted for voice interviews, where the browser is
+ *   what hears the relay's spoken reply. Chat interviews persist interviewer turns server-side
+ *   (/api/ai/chat), so a participant never needs to write one there.
+ */
+export function participantVoiceSave(
+  payload: VoiceSavePayload,
+  session: ParticipantSaveSession | null,
+  graceMs: number,
+  now = Date.now(),
+): { ok: true; payload: VoiceSavePayload } | { ok: false; status: number; error: string } {
+  if (!session) return { ok: false, status: 404, error: "Session not found" };
+  if (!sessionWriteAllowed(session, graceMs, now)) {
+    return { ok: false, status: 409, error: "Session is no longer active" };
+  }
+  const isVoice = session.modeUsed === "VOICE" || session.interview?.voiceEnabled === true;
+  if (!isVoice && payload.messages?.some((m) => normalizeVoiceRole(m.role) === "assistant")) {
+    return { ok: false, status: 403, error: "Interviewer turns cannot be saved for this session" };
+  }
+  return { ok: true, payload };
 }
 
 export type ActivitySegment = { enteredAt: string; leftAt: string | null };

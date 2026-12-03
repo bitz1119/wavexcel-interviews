@@ -1,6 +1,7 @@
 import { nanoid } from "@/lib/id";
 import { TRPCError } from "@trpc/server";
 import { z } from "zod";
+import { inviteViewForParticipant } from "@/lib/invite-view";
 import {
     assertMinRole, filterAccessibleProjectIds,
     getEffectiveProjectRole, getOrgMembership, hasProjectAccess, protectedProcedure, publicProcedure, router, type MemberRole
@@ -441,9 +442,10 @@ export const candidateRouter = router({
       const { data: candidate } = await ctx.supabase
         .from("candidates")
         .select(
-          "*, session:sessions(*, messages(*)), interview:interviews(*, questions(*))",
+          "id, name, interviewId, sessionId, session:sessions(*, messages(*)), interview:interviews(*, questions(*))",
         )
         .eq("inviteToken", input.token)
+        .order("order", { referencedTable: "interviews.questions", ascending: true })
         .single();
 
       if (!candidate) {
@@ -462,6 +464,8 @@ export const candidateRouter = router({
         });
       }
 
-      return candidate;
+      // Anyone holding the invite link reaches this: return only what the
+      // invite pages need (no scores, integrity log or hidden test cases).
+      return inviteViewForParticipant(candidate as Record<string, unknown>);
     }),
 });

@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 /**
  * Signed capabilities for unauthenticated interview participants.
@@ -115,7 +115,45 @@ export interface RelayTicketClaims {
   context?: Record<string, unknown>;
 }
 
-/** `<payloadB64>.<sig>` where payload is JSON `{ sub, exp, nonce, ctx? }`. */
+/** AES-256-GCM key for ticket contexts, derived from (and separate from) the signing secret. */
+function relayContextKey(secret: Buffer): Buffer {
+  return createHmac("sha256", secret).update("relay-ctx-key:v1").digest();
+}
+
+/**
+ * Encrypts the interview context carried in a relay ticket. The ticket travels
+ * through the candidate's browser, and the context holds the full question
+ * script, so a signature alone (base64 JSON) would let the candidate read it.
+ * Format: base64url(iv[12] | tag[16] | ciphertext).
+ */
+export function encryptRelayContext(context: Record<string, unknown>, secret: Buffer): string {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv("aes-256-gcm", relayContextKey(secret), iv);
+  const ct = Buffer.concat([cipher.update(JSON.stringify(context), "utf8"), cipher.final()]);
+  return Buffer.concat([iv, cipher.getAuthTag(), ct]).toString("base64url");
+}
+
+export function decryptRelayContext(sealed: unknown, secret: Buffer): Record<string, unknown> | undefined {
+  if (typeof sealed !== "string" || !sealed) return undefined;
+  try {
+    const raw = Buffer.from(sealed, "base64url");
+    if (raw.length < 29) return undefined;
+    const decipher = createDecipheriv("aes-256-gcm", relayContextKey(secret), raw.subarray(0, 12));
+    decipher.setAuthTag(raw.subarray(12, 28));
+    const json = Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString("utf8");
+    const parsed = JSON.parse(json) as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * `<payloadB64>.<sig>` where payload is JSON `{ sub, exp, nonce, ectx? }`.
+ * `ectx` is the interview context, AES-GCM encrypted (see encryptRelayContext).
+ */
 export function signRelayTicket(
   subject: string,
   now = Date.now(),
@@ -126,7 +164,7 @@ export function signRelayTicket(
     sub: subject,
     exp: now + RELAY_TICKET_TTL_MS,
     nonce: randomBytes(9).toString("base64url"),
-    ...(context ? { ctx: context } : {}),
+    ...(context ? { ectx: encryptRelayContext(context, secret) } : {}),
   };
   const body = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
   return `${body}.${hmac(secret, `relay:${body}`)}`;
@@ -143,7 +181,7 @@ export function verifyRelayTicket(
   const body = ticket.slice(0, dot);
   const sig = ticket.slice(dot + 1);
   if (!safeEqual(sig, hmac(secret, `relay:${body}`))) return null;
-  let payload: { sub?: unknown; exp?: unknown; ctx?: unknown };
+  let payload: { sub?: unknown; exp?: unknown; ectx?: unknown };
   try {
     payload = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
   } catch {
@@ -151,9 +189,12 @@ export function verifyRelayTicket(
   }
   if (typeof payload.sub !== "string" || typeof payload.exp !== "number") return null;
   if (!Number.isFinite(payload.exp) || payload.exp < now) return null;
-  const context =
-    payload.ctx && typeof payload.ctx === "object" && !Array.isArray(payload.ctx)
-      ? (payload.ctx as Record<string, unknown>)
-      : undefined;
+  // Plaintext `ctx` from older tickets is ignored on purpose: tickets live two
+  // minutes, and only encrypted contexts are issued now.
+  let context: Record<string, unknown> | undefined;
+  if (payload.ectx !== undefined) {
+    context = decryptRelayContext(payload.ectx, secret);
+    if (!context) return null;
+  }
   return context ? { subject: payload.sub, context } : { subject: payload.sub };
 }
