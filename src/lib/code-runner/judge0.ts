@@ -3,6 +3,7 @@
  *
  * Self-host Judge0 CE (see deploy/judge0/) and set CODE_RUNNER_URL, or point
  * it at the Judge0 RapidAPI endpoint with CODE_RUNNER_AUTH_TOKEN as the key.
+ * CODE_RUNNER_URL=https://wandbox.org uses the free Wandbox service instead (wandbox.ts).
  * Student code only ever runs inside Judge0's sandbox, never on the web server.
  */
 
@@ -58,7 +59,9 @@ export function runnerConfigFromEnv(env: Record<string, string | undefined> = pr
     authToken: env.CODE_RUNNER_AUTH_TOKEN?.trim() || undefined,
     cpuTimeLimitSec: num(env.CODE_RUNNER_CPU_TIME_LIMIT, 2),
     memoryLimitKb: num(env.CODE_RUNNER_MEMORY_LIMIT_KB, 128_000),
-    requestTimeoutMs: num(env.CODE_RUNNER_REQUEST_TIMEOUT_MS, 20_000),
+    // Wandbox compiles on every request (TypeScript alone takes ~10 s) and only kills
+    // runaway programs after ~30 s, so it gets a longer default.
+    requestTimeoutMs: num(env.CODE_RUNNER_REQUEST_TIMEOUT_MS, /wandbox\.org/i.test(url) ? 25_000 : 20_000),
   };
 }
 

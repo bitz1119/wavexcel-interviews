@@ -45,6 +45,33 @@ CODE_RUNNER_AUTH_TOKEN=<your RapidAPI key>
 
 WaveXcel sends the RapidAPI headers automatically for `rapidapi.com` hosts.
 
+## Option C — Wandbox (free, no account or card)
+
+[Wandbox](https://wandbox.org) is a free public compiler service. On the web
+server set only:
+
+```
+CODE_RUNNER_URL=https://wandbox.org
+```
+
+No key is needed. Test cases (including hidden ones) stay on your server; only
+the student's code and one test input are sent per run.
+
+Know the limits before relying on it:
+
+- **About 10 runs a minute for the whole site.** Wandbox refuses this server's
+  IP for ~60 s after roughly 10 quick requests, and each test case is one run
+  (Submit on a 6-case question = 6). WaveXcel queues runs site-wide (at most
+  `WANDBOX_MAX_PER_MINUTE`, default 9, waiting up to `WANDBOX_MAX_QUEUE_WAIT_MS`,
+  default 45 s) and tells students when it is busy.
+- **Slow for compiled languages:** Wandbox compiles on every run, so a Java or
+  C++ Submit takes ~30-40 s; Python/JavaScript ~10-15 s.
+- **No uptime guarantee**, and student code is sent to a third party.
+- Runaway programs are stopped after `CODE_RUNNER_REQUEST_TIMEOUT_MS`
+  (default 25 s for Wandbox) and reported as a time limit.
+
+Good for demos and light practice. For a class submitting at once, use Option A.
+
 ## Limits (optional)
 
 | Variable | Default | Meaning |
