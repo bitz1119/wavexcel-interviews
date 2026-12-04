@@ -4,6 +4,7 @@ import { z } from "zod";
 import { gradeSubmission } from "@/lib/code-runner/grade";
 import { RUNNABLE_LANGUAGES, isRunnableLanguage } from "@/lib/code-runner/languages";
 import { runOnJudge0, runnerConfigFromEnv, type RunResult } from "@/lib/code-runner/judge0";
+import { isWandboxUrl, runOnWandbox } from "@/lib/code-runner/wandbox";
 import {
   MAX_CASE_TEXT,
   MAX_SOURCE_BYTES,
@@ -39,7 +40,10 @@ function getRunner() {
       message: "Code execution isn't set up for this institute yet. Your code is still saved.",
     });
   }
-  return (req: Parameters<typeof runOnJudge0>[0]): Promise<RunResult> => runOnJudge0(req, config);
+  // CODE_RUNNER_URL=https://wandbox.org uses the free public Wandbox service;
+  // anything else is a Judge0 server (self-hosted or RapidAPI).
+  const run = isWandboxUrl(config.url) ? runOnWandbox : runOnJudge0;
+  return (req: Parameters<typeof runOnJudge0>[0]): Promise<RunResult> => run(req, config);
 }
 
 function rateLimit(keys: Array<[string, number]>) {
