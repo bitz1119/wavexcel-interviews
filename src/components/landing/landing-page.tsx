@@ -666,7 +666,7 @@ const FAQS = [
   },
   {
     q: "Which languages are supported?",
-    a: "Interviews, feedback and reports can be in English or Hindi. The app itself is available in English, Hindi and Chinese.",
+    a: "Interviews, feedback and reports can be in English or Hindi, and the app itself is available in English and Hindi.",
   },
   {
     q: "How is an answer scored?",
