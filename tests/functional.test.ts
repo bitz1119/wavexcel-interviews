@@ -192,21 +192,39 @@ test("login defaults to English and no longer shows a language toggle", async ()
   await context.close();
 });
 
-test("login honors browser locale and persisted locale cache", async () => {
-  const zhContext = await browser.newContext({ locale: "zh-CN" });
-  const zhPage = await zhContext.newPage();
-  await zhPage.goto(`${baseUrl}/login`);
-  await waitForText(zhPage, "欢迎回来");
-  await zhContext.close();
+test("login honors browser locale and persisted locale cache (English and Hindi only)", async () => {
+  // Hindi browsers get the Hindi interface.
+  const hiContext = await browser.newContext({ locale: "hi-IN" });
+  const hiPage = await hiContext.newPage();
+  await hiPage.goto(`${baseUrl}/login`);
+  await waitForText(hiPage, "फिर से स्वागत है");
+  await hiContext.close();
 
+  // A saved Hindi choice wins over an English browser.
   const cachedContext = await browser.newContext({ locale: "en-US" });
   const cachedPage = await cachedContext.newPage();
   await cachedPage.addInitScript(() => {
-    window.localStorage.setItem("aural.app.locale", "zh");
+    window.localStorage.setItem("aural.app.locale", "hi");
   });
   await cachedPage.goto(`${baseUrl}/login`);
-  await waitForText(cachedPage, "欢迎回来");
+  await waitForText(cachedPage, "फिर से स्वागत है");
   await cachedContext.close();
+
+  // Chinese was removed: a Chinese browser, or a Chinese choice saved before the
+  // removal, falls back to English.
+  for (const setup of ["browser", "saved"] as const) {
+    const context = await browser.newContext({ locale: setup === "browser" ? "zh-CN" : "en-US" });
+    const page = await context.newPage();
+    if (setup === "saved") {
+      await page.addInitScript(() => {
+        window.localStorage.setItem("aural.app.locale", "zh");
+      });
+    }
+    await page.goto(`${baseUrl}/login`);
+    await waitForText(page, "Welcome back");
+    assert.equal(await page.getByText("欢迎回来").count(), 0, `no Chinese for the ${setup} case`);
+    await context.close();
+  }
 });
 
 test("code editor loads Monaco with the secured DOMPurify dependency", async () => {
