@@ -15,6 +15,7 @@ import { answerBankRouter } from "./answer-bank";
 import { prepRouter } from "./prep";
 import { usageRouter } from "./usage";
 import { codeRunnerRouter } from "./code-runner";
+import { adminRouter } from "./admin";
 import { insightsRouter } from "./insights";
 import { studentRouter } from "./student";
 
@@ -35,6 +36,7 @@ export const appRouter = router({
   answerBank: answerBankRouter,
   usage: usageRouter,
   codeRunner: codeRunnerRouter,
+  admin: adminRouter,
   insights: insightsRouter,
   student: studentRouter,
 });
