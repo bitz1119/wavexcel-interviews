@@ -14,7 +14,7 @@ import {
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { useToast } from "@/hooks/use-toast";
-import { AI_TONES, FOLLOW_UP_DEPTHS, LANGUAGES } from "@/lib/constants";
+import { AI_TONES, FOLLOW_UP_DEPTHS, interviewLanguageOptions } from "@/lib/constants";
 import { trpc } from "@/lib/trpc/client";
 import {
     Copy,
@@ -361,7 +361,7 @@ export default function SettingsTab() {
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {LANGUAGES.map((l) => (
+                {interviewLanguageOptions(language).map((l) => (
                   <SelectItem key={l.value} value={l.value}>
                     {l.label}
                   </SelectItem>

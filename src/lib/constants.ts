@@ -1,10 +1,19 @@
 export const LANGUAGES = [
   { value: "en", label: "English" },
   { value: "hi", label: "Hindi (हिन्दी)" },
-  { value: "zh", label: "Chinese (中文)" },
   { value: "es", label: "Spanish" },
   { value: "fr", label: "French" },
 ] as const;
+
+/**
+ * Language options for an interview. Chinese is no longer offered for new interviews,
+ * but an existing interview set to Chinese still shows (and keeps) that value.
+ */
+export function interviewLanguageOptions(current?: string | null): { value: string; label: string }[] {
+  const options: { value: string; label: string }[] = [...LANGUAGES];
+  if (current === "zh") options.push({ value: "zh", label: "Chinese (中文)" });
+  return options;
+}
 
 export const AI_TONES = [
   { value: "CASUAL", label: "Casual" },

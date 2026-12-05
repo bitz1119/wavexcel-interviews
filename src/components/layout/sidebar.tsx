@@ -21,9 +21,11 @@ import {
     DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { createClient } from "@/lib/supabase/client";
+import { trpc } from "@/lib/trpc/client";
 import { cn } from "@/lib/utils";
 import {
   Menu,
+    Inbox,
     ArrowUpRight,
     BookMarked,
     BrainCircuit,
@@ -207,6 +209,8 @@ export function Sidebar({
   const [supportOpen, setSupportOpen] = useState(false);
   const [creatingInterview, setCreatingInterview] = useState(false);
   const { t } = useAppLocale();
+  // Platform admins (ADMIN_EMAILS) also get the Demo requests page.
+  const adminMe = trpc.admin.me.useQuery(undefined, { staleTime: 5 * 60_000, retry: false });
 
   const projectNavigation = [
     { name: t("sidebar.dashboard"), href: "/dashboard", icon: LayoutDashboard },
@@ -327,6 +331,15 @@ export function Sidebar({
                 collapsed={collapsed}
               />
             ))}
+            {adminMe.data?.isPlatformAdmin ? (
+              <SidebarLink
+                href="/admin/demo-requests"
+                icon={Inbox}
+                label={t("sidebar.demoRequests")}
+                active={pathname.startsWith("/admin/demo-requests")}
+                collapsed={collapsed}
+              />
+            ) : null}
           </nav>
 
           {/* Bottom section: Settings + Support */}

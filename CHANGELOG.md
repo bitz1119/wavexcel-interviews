@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- Chinese (中文) as an interface language and as an option for new interviews. The language switcher offers English and हिन्दी; a saved Chinese preference falls back to English, and the geo-based Chinese hint (`/api/locale`) is gone. Existing interviews set to Chinese keep working and still show their language in settings.
+
 ### Added
 
 - Hindi (हिन्दी): full interface translation and a three-way English / हिन्दी / 中文 switcher; Hindi as an interview language for the AI interviewer, reports and practice coaching (English technical terms kept as-is, Hinglish answers understood); Hindi voice interviews routed to the Azure OpenAI relay with Hindi transcription, and a browser hi-IN voice for the mic test.

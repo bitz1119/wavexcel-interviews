@@ -6,7 +6,11 @@ import { portalStrings } from "@/lib/locales/portal";
 
 export type AppLocale = "en" | "zh" | "hi";
 
-export const APP_LOCALES: readonly AppLocale[] = ["en", "hi", "zh"];
+/**
+ * Languages offered in the switcher. Chinese was removed from the product (Dec 2026);
+ * its table stays only so existing code paths that compare against "zh" keep compiling.
+ */
+export const APP_LOCALES: readonly AppLocale[] = ["en", "hi"];
 
 /** Each language named in its own script, so it is findable from any locale. */
 export const APP_LOCALE_LABELS: Record<AppLocale, string> = {
@@ -50,6 +54,7 @@ const translations: TranslationMap = {
     "sidebar.sessions": "Sessions",
     "sidebar.practices": "Practices",
     "sidebar.answerBank": "Answer bank",
+    "sidebar.demoRequests": "Demo requests",
     "sidebar.questions": "Questions",
     "sidebar.organizations": "Organizations",
     "sidebar.projectSettings": "Project Settings",
@@ -406,6 +411,7 @@ const translations: TranslationMap = {
     "sidebar.sessions": "会话",
     "sidebar.practices": "练习",
     "sidebar.answerBank": "回答收藏",
+    "sidebar.demoRequests": "演示申请",
     "sidebar.questions": "题库",
     "sidebar.organizations": "组织",
     "sidebar.projectSettings": "项目设置",
@@ -726,17 +732,17 @@ const translations: TranslationMap = {
 
 // Student-portal strings live in their own table so they can grow without
 // touching the main tables above.
-for (const locale of APP_LOCALES) {
+for (const locale of Object.keys(translations) as AppLocale[]) {
   Object.assign(translations[locale], portalStrings[locale]);
 }
 
+/** Only selectable locales count; a stored "zh" from before is ignored and replaced. */
 function isAppLocale(value: unknown): value is AppLocale {
-  return value === "en" || value === "zh" || value === "hi";
+  return typeof value === "string" && (APP_LOCALES as readonly string[]).includes(value);
 }
 
 function browserLocale(): AppLocale {
   const lang = window.navigator.language.toLowerCase();
-  if (lang.startsWith("zh")) return "zh";
   if (lang.startsWith("hi")) return "hi";
   return "en";
 }
@@ -769,21 +775,8 @@ export function AppLocaleProvider({ children }: { children: React.ReactNode }) {
   const [locale, setLocaleState] = useState<AppLocale>("en");
 
   useEffect(() => {
-    const { locale: initial, isExplicit } = resolveInitialLocale();
+    const { locale: initial } = resolveInitialLocale();
     setLocaleState(initial);
-
-    // The geo hint exists for visitors in China whose browser is configured in
-    // English. It can only promote to Chinese: its "en" answer means "no signal"
-    // rather than a preference, so someone browsing in Chinese from outside
-    // China must keep Chinese.
-    if (isExplicit || initial !== "en") return;
-
-    fetch("/api/locale")
-      .then((r) => r.json())
-      .then((data: { locale?: string }) => {
-        if (data.locale === "zh") setLocaleState("zh");
-      })
-      .catch(() => {});
   }, []);
 
   const value = useMemo<AppLocaleContextValue>(

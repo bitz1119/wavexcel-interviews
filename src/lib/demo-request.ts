@@ -32,3 +32,13 @@ export const demoRequestSchema = z.object({
 });
 
 export type DemoRequest = z.infer<typeof demoRequestSchema>;
+
+export const DEMO_STATUSES = ["new", "contacted", "demo_done", "won", "lost"] as const;
+export type DemoStatus = (typeof DEMO_STATUSES)[number];
+export const DEMO_STATUS_LABELS: Record<DemoStatus, string> = {
+  new: "New",
+  contacted: "Contacted",
+  demo_done: "Demo done",
+  won: "Won",
+  lost: "Lost",
+};

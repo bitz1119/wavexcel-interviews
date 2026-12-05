@@ -23,6 +23,7 @@ export const hi: Record<string, string> = {
   "sidebar.sessions": "सेशन",
   "sidebar.practices": "अभ्यास",
   "sidebar.answerBank": "उत्तर बैंक",
+  "sidebar.demoRequests": "डेमो अनुरोध",
   "sidebar.questions": "प्रश्न",
   "sidebar.organizations": "संस्थाएँ",
   "sidebar.projectSettings": "प्रोजेक्ट सेटिंग्स",
