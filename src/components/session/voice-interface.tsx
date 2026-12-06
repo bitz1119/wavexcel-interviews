@@ -7,6 +7,7 @@ import {
     type CodeEditorCanvasRef,
 } from "@/components/code-editor/code-editor-canvas";
 import { IntervieweeHelpPopover } from "@/components/session/interviewee-help-popover";
+import { VoiceWave } from "@/components/session/voice-wave";
 import {
     normalizeSessionEndReason,
     SessionEndedScreen,
@@ -2068,7 +2069,24 @@ export function VoiceInterface({
                 }
               >
               {/* Status indicator */}
-              <div className="flex flex-col items-center gap-4">
+              <div className="flex w-full flex-col items-center gap-4 px-4">
+                {(voice.isConnected || preview) && (
+                  <VoiceWave
+                    mode={
+                      showVoiceSpeaking
+                        ? "ai"
+                        : showVoiceListening
+                          ? "user"
+                          : showVoiceProcessing || showVoiceTransitioning
+                            ? "thinking"
+                            : "idle"
+                    }
+                    aiName={aiName}
+                    getAiAnalyser={voice.getAiAnalyser}
+                    getMicAnalyser={voice.getMicAnalyser}
+                    micLevel={voice.audioLevel}
+                  />
+                )}
                 {showVoiceTransitioning && (
                   <div className="flex items-center gap-2 text-muted-foreground">
                     <Loader2 className="h-5 w-5 animate-spin" />
@@ -2086,27 +2104,17 @@ export function VoiceInterface({
                   </div>
                 )}
                 {showVoiceSpeaking && (
-                  <div className="flex items-center gap-2 text-primary">
-                    <Volume2 className="h-5 w-5 animate-pulse" />
-                    <span className="text-sm font-medium">{aiName} is speaking...</span>
+                  <div role="status" className="flex items-center gap-2 text-primary">
+                    <span aria-hidden="true" className="h-2 w-2 rounded-full bg-primary motion-safe:animate-pulse" />
+                    <span className="text-sm font-medium">{aiName} is speaking…</span>
                   </div>
                 )}
                 {showVoiceListening && (
-                  <div role="status" data-testid="voice-listening-feedback" className="flex flex-col items-center gap-2">
-                    {/* Mic icon with fill level */}
-                    <div className="relative flex h-16 w-16 items-center justify-center">
-                      <span aria-hidden="true" className="absolute inset-0 rounded-full bg-secondary-500/15 motion-safe:animate-pulse" />
-                      <div className="relative h-10 w-10">
-                        <Mic className="absolute inset-0 h-full w-full text-muted-foreground/30" />
-                        <div
-                          className="absolute inset-0 overflow-hidden transition-[clip-path] duration-150 ease-out"
-                          style={{ clipPath: `inset(${(1 - voice.audioLevel) * 100}% 0 0 0)` }}
-                        >
-                          <Mic className="h-full w-full text-secondary-400" />
-                        </div>
-                      </div>
+                  <div role="status" data-testid="voice-listening-feedback" className="flex flex-col items-center gap-1">
+                    <div className="flex items-center gap-2 text-[hsl(var(--voice-user))]">
+                      <span aria-hidden="true" className="h-2 w-2 rounded-full bg-[hsl(var(--voice-user))] motion-safe:animate-pulse" />
+                      <span className="text-sm font-medium">{aiName} is listening</span>
                     </div>
-                    <span className="text-sm font-medium text-secondary-600 dark:text-secondary-400">{aiName} is listening</span>
                     {!voice.isTranscribing && <span className="text-xs text-muted-foreground">Ready when you are — speak naturally</span>}
                   </div>
                 )}
@@ -2117,27 +2125,6 @@ export function VoiceInterface({
                   <p data-testid="voice-user-caption" className="max-w-md text-center text-sm text-muted-foreground">
                     &ldquo;{userCaption}&rdquo;
                   </p>
-                )}
-
-                {/* Audio waveform — driven by real audio level */}
-                {(showVoiceSpeaking || showVoiceListening) && (
-                  <div className="flex items-center gap-1">
-                    {Array.from({ length: 20 }).map((_, i) => {
-                      const level = showVoiceSpeaking ? 0.5 : voice.audioLevel;
-                      const barVariance = Math.sin((i + Date.now() / 200) * 0.7) * 0.3 + 0.7;
-                      return (
-                        <div
-                          key={i}
-                          className={`w-1 rounded-full transition-all duration-150 ${
-                            level > 0.02 ? "bg-primary" : "bg-muted"
-                          }`}
-                          style={{
-                            height: `${8 + level * barVariance * 32}px`,
-                          }}
-                        />
-                      );
-                    })}
-                  </div>
                 )}
 
                 {/* AI response text */}

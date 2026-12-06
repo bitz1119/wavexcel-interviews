@@ -21,6 +21,9 @@
     --primary: 263 71% 56%;
     --primary-foreground: 0 0% 100%;
 
+    /* Live voice waveform: AI speech uses --primary, the student uses this teal. */
+    --voice-user: 174 84% 32%;
+
     --secondary: 267 100% 97%;
     --secondary-foreground: 263 55% 38%;
 
@@ -58,6 +61,8 @@
 
     --primary: 263 80% 64%;
     --primary-foreground: 0 0% 100%;
+
+    --voice-user: 170 70% 48%;
 
     --secondary: 229 25% 16%;
     --secondary-foreground: 240 20% 97%;

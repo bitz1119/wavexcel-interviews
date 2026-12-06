@@ -145,6 +145,9 @@ export function useVoice({
     if (sessionId && sessionId !== "__preview__") prefetchRelayTicket(sessionId);
   }, [sessionId]);
   const audioContextRef = useRef<AudioContext | null>(null);
+  // Analysers feed the live waveform; they only observe audio and never change what is played or sent.
+  const outputAnalyserRef = useRef<{ ctx: AudioContext; analyser: AnalyserNode } | null>(null);
+  const micAnalyserRef = useRef<AnalyserNode | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const processorRef = useRef<any>(null);
@@ -393,6 +396,7 @@ export function useVoice({
     relayConnectorRef.current = null;
     audioContextRef.current?.close();
     audioContextRef.current = null;
+    outputAnalyserRef.current = null;
     dropAudioUntilQuestionChangeRef.current = false;
     setState((prev) => ({
       ...prev,
@@ -552,7 +556,14 @@ export function useVoice({
 
     const source = ctx.createBufferSource();
     source.buffer = audioBuffer;
-    source.connect(ctx.destination);
+    if (outputAnalyserRef.current?.ctx !== ctx) {
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 512;
+      analyser.smoothingTimeConstant = 0.55;
+      analyser.connect(ctx.destination);
+      outputAnalyserRef.current = { ctx, analyser };
+    }
+    source.connect(outputAnalyserRef.current.analyser);
 
     // Schedule playback sequentially
     const startAt = Math.max(now, playTimeRef.current);
@@ -1267,6 +1278,11 @@ export function useVoice({
 
       source.connect(processor);
       processor.connect(ctx.destination);
+      const micAnalyser = ctx.createAnalyser();
+      micAnalyser.fftSize = 512;
+      micAnalyser.smoothingTimeConstant = 0.5;
+      source.connect(micAnalyser);
+      micAnalyserRef.current = micAnalyser;
 
       processor.onaudioprocess = (event) => {
         if (!isListeningRef.current) return;
@@ -1326,6 +1342,7 @@ export function useVoice({
       source.disconnect();
       ctx.close();
       processorRef.current = null;
+      micAnalyserRef.current = null;
     }
 
     if (mediaStreamRef.current) {
@@ -1487,6 +1504,9 @@ export function useVoice({
     }
   }, [saveAndComplete, cleanup]);
 
+  const getAiAnalyser = useCallback(() => outputAnalyserRef.current?.analyser ?? null, []);
+  const getMicAnalyser = useCallback(() => micAnalyserRef.current, []);
+
   return {
     ...state,
     // The ASR buffer contains only the draft awaiting a relay final. This
@@ -1504,5 +1524,7 @@ export function useVoice({
     interruptPlayback,
     mediaStreamRef,
     getUnsentPayload,
+    getAiAnalyser,
+    getMicAnalyser,
   };
 }
