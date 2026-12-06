@@ -165,3 +165,51 @@ test("normal response prompt defaults to moving on after a direct answer", () =>
   assert.match(prompt, /默认应简短确认并进入下一题/);
   assert.match(prompt, /只有当关键信息仍明显缺失时/);
 });
+
+test("voice interviewer never teaches: no answers, hints, confirmations, or paraphrasing", () => {
+  for (const build of [PROMPTS.response.normal, PROMPTS.response.codingWb]) {
+    const en = build(basePromptParams({ qType: build === PROMPTS.response.codingWb ? "CODING" : "TEXT" })).en;
+    assert.match(en, /NEVER reveal, explain, hint at, confirm, or correct an answer/);
+    assert.match(en, /"I don't know"/);
+    assert.match(en, /repeat the question itself word for word/);
+    assert.match(en, /Follow-up questions must not name the key concept/);
+    assert.match(en, /can't evaluate answers during the interview/);
+    assert.match(en, /never point out bugs in their code/);
+    assert.match(en, /Do not paraphrase, summarize, or repeat back/);
+
+    const zh = build(basePromptParams()).zh;
+    assert.match(zh, /绝对不要透露、解释、暗示、确认或纠正答案/);
+  }
+});
+
+test("voice interviewer prompts drop the old 'summarize' and 'answer directly' wording", () => {
+  const params = basePromptParams({ recentInterviewerResponses: ["Okay."] });
+  const normal = PROMPTS.response.normal(params).en;
+  const coding = PROMPTS.response.codingWb({ ...params, qType: "CODING" }).en;
+  assert.doesNotMatch(normal, /briefly summarize and move on/);
+  assert.doesNotMatch(normal, /probe, summarize, or move on/);
+  assert.doesNotMatch(coding, /MUST directly answer their question or request/);
+  assert.match(coding, /politely decline per the interviewer conduct rules/);
+
+  const coding1 = PROMPTS.choiceInstruction.coding("[NEXT]", "[PREV]").en;
+  assert.match(coding1, /never hint at the solution/);
+  const pastLimit = PROMPTS.followUp.pastLimit("[NEXT]", { isLastQuestion: true }).en;
+  assert.match(pastLimit, /do not summarize or evaluate their answer/);
+  assert.match(PROMPTS.followUp.awaitingAnswer("[NEXT]").en, /word for word/);
+});
+
+test("'I don't know' gets one nudge to guess, then a neutral move-on, never the answer", () => {
+  const en = PROMPTS.response.normal(basePromptParams()).en;
+  assert.match(en, /first time on this question you may gently invite them to share their thinking or take a guess/);
+  assert.match(en, /never give the answer, and append \[NEXT\]/);
+});
+
+test("OpenAI realtime relay prompt carries the same interviewer conduct rules", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync("server/openai-voice-relay.ts", "utf8");
+  assert.match(src, /import \{ INTERVIEWER_CONDUCT \} from "\.\/voice-relay-prompts"/);
+  assert.match(src, /\$\{INTERVIEWER_CONDUCT\.en\}`;/);
+  assert.match(src, /\$\{INTERVIEWER_CONDUCT\.zh\}`;/);
+  assert.doesNotMatch(src, /describe what you see and give feedback/);
+  assert.doesNotMatch(src, /"That makes sense"/);
+});

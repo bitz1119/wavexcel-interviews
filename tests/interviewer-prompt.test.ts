@@ -87,3 +87,15 @@ test("an unset depth falls back to the MODERATE budget rather than going unbound
     );
   }
 });
+
+test("chat interviewer behaves like an assessor, not a tutor", () => {
+  const prompt = systemPromptFor("MODERATE");
+  assert.match(prompt, /NEVER reveal, explain, hint at, confirm, or correct an answer/);
+  assert.match(prompt, /repeat it word for word/);
+  assert.match(prompt, /Follow-up questions must not name the key concept/);
+  assert.match(prompt, /can't evaluate answers during the interview/);
+  assert.match(prompt, /never point out bugs in their code/);
+  assert.match(prompt, /Don't repeat, paraphrase, or summarize their answer/);
+  assert.doesNotMatch(prompt, /provide it helpfully/);
+  assert.doesNotMatch(prompt, /Summarize what you've learned so far/);
+});
