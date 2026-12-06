@@ -174,6 +174,8 @@ export function Header({ sidebarToggle }: { sidebarToggle?: React.ReactNode }) {
     questions: t("header.questions"),
     account: t("header.accountSettings"),
     usage: t("header.usage"),
+    admin: t("header.admin"),
+    "demo-requests": t("sidebar.demoRequests"),
   };
   const ORG_SEGMENT_LABELS: Record<string, string> = {
     settings: t("header.organizationSettings"),

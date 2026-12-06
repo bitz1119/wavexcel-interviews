@@ -57,3 +57,12 @@ test("demo requests are gated to platform admins on the server", () => {
   const sql = readFileSync("supabase/migrations/011_demo_request_status.sql", "utf8");
   assert.match(sql, /check \(status in \('new', 'contacted', 'demo_done', 'won', 'lost'\)\)/);
 });
+
+test("the admin breadcrumb has a page: admins go to demo requests, others get 404", () => {
+  const index = readFileSync("src/app/(dashboard)/admin/page.tsx", "utf8");
+  assert.match(index, /if \(!isPlatformAdmin\(user\?\.email\)\) notFound\(\)/);
+  assert.match(index, /redirect\("\/admin\/demo-requests"\)/);
+  const header = readFileSync("src/components/layout/header.tsx", "utf8");
+  assert.match(header, /admin: t\("header\.admin"\)/);
+  assert.match(header, /"demo-requests": t\("sidebar\.demoRequests"\)/);
+});
