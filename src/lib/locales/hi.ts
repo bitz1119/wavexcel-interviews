@@ -62,6 +62,7 @@ export const hi: Record<string, string> = {
   "header.accountSettings": "अकाउंट सेटिंग्स",
   "header.billing": "बिलिंग",
   "header.usage": "उपयोग",
+  "header.admin": "एडमिन",
   "header.organizationSettings": "संस्था सेटिंग्स",
   "header.allOrganizations": "सभी संस्थाएँ",
   "header.newOrganization": "नई संस्था",
