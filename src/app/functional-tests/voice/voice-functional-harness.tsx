@@ -6,7 +6,9 @@ import { useEffect, useState } from "react";
 type FunctionalRelayEvent =
   | { type: "ready"; delay?: number; sessionId?: string }
   | { type: "close"; delay?: number; code?: number; reason?: string }
-  | { type: "json"; delay?: number; message: Record<string, unknown> };
+  | { type: "json"; delay?: number; message: Record<string, unknown> }
+  /** Synthetic interviewer speech, streamed as 24 kHz PCM like the real relay. */
+  | { type: "speech"; delay?: number; durationMs: number };
 
 type FunctionalScenario = Record<string, { events: FunctionalRelayEvent[] }>;
 
@@ -21,7 +23,8 @@ type FunctionalScenarioId =
   | "qwen-transcript-revision"
   | "qwen-caption-stability"
   | "listening-feedback"
-  | "long-transcript-layout";
+  | "long-transcript-layout"
+  | "waveform-demo";
 
 const LONG_FUNCTIONAL_TRANSCRIPT = Array.from(
   { length: 320 },
@@ -234,6 +237,18 @@ const functionalScenarios: Record<FunctionalScenarioId, FunctionalScenario> = {
     },
     "/ws/openai-voice": { events: [{ type: "close", delay: 30 }] },
   },
+  // Manual UI check for the live waveform: the AI "speaks", then a fake mic talks back.
+  "waveform-demo": {
+    "/ws/voice": {
+      events: [
+        { type: "ready", delay: 20 },
+        { type: "json", delay: 300, message: { type: "tts_text", data: { text: "Hi, I'm TestInterviewer. Let's begin with the first question." } } },
+        { type: "speech", delay: 300, durationMs: 4_500 },
+        { type: "json", delay: 5_000, message: { type: "tts_ended" } },
+      ],
+    },
+    "/ws/openai-voice": { events: [{ type: "close", delay: 30 }] },
+  },
   "long-transcript-layout": {
     "/ws/voice": {
       events: [
@@ -255,6 +270,53 @@ const functionalScenarios: Record<FunctionalScenarioId, FunctionalScenario> = {
     },
   },
 };
+
+/** Voice-like signal: a pitched buzz with harmonics, shaped into syllables and pauses. */
+function speechSample(t: number): number {
+  const pitch = 150 + 25 * Math.sin(2 * Math.PI * 0.7 * t);
+  let v = 0;
+  for (let h = 1; h <= 8; h++) v += Math.sin(2 * Math.PI * pitch * h * t) / h;
+  const syllable = Math.max(0, Math.sin(2 * Math.PI * 3.2 * t));
+  const phrase = Math.sin(2 * Math.PI * 0.35 * t) > -0.6 ? 1 : 0;
+  return 0.22 * v * syllable * phrase;
+}
+
+/** 100 ms chunks of 24 kHz int16 PCM, the format the relay streams. */
+function syntheticSpeechPcm(durationMs: number): ArrayBuffer[] {
+  const rate = 24_000;
+  const perChunk = rate / 10;
+  const chunks: ArrayBuffer[] = [];
+  for (let c = 0; c < Math.ceil(durationMs / 100); c++) {
+    const pcm = new Int16Array(perChunk);
+    for (let i = 0; i < perChunk; i++) {
+      const s = speechSample((c * perChunk + i) / rate);
+      pcm[i] = Math.max(-1, Math.min(1, s)) * 32767;
+    }
+    chunks.push(pcm.buffer);
+  }
+  return chunks;
+}
+
+/** A fake microphone that "talks" in bursts, without touching the real mic. */
+function syntheticVoiceStream(): MediaStream {
+  const audio = new AudioContext();
+  const rate = audio.sampleRate;
+  const seconds = 6;
+  const buffer = audio.createBuffer(1, rate * seconds, rate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < data.length; i++) {
+    const t = i / rate;
+    data[i] = t % 6 < 3.5 ? speechSample(t * 1.15) : 0;
+  }
+  const source = audio.createBufferSource();
+  source.buffer = buffer;
+  source.loop = true;
+  const dest = audio.createMediaStreamDestination();
+  source.connect(dest);
+  source.start();
+  window.addEventListener("pagehide", () => { void audio.close(); }, { once: true });
+  return dest.stream;
+}
 
 function installFunctionalRelayMocks(scenario: FunctionalScenario) {
   const normalizePath = (pathname: string) => pathname.replace(/\/+$/, "") || "/";
@@ -284,6 +346,9 @@ function installFunctionalRelayMocks(scenario: FunctionalScenario) {
     });
   }
   navigator.mediaDevices.getUserMedia = async () => {
+    if (scenario === functionalScenarios["waveform-demo"]) {
+      return syntheticVoiceStream();
+    }
     if (scenario === functionalScenarios["listening-feedback"]) {
       // A real silent audio track exercises microphone state without accessing
       // the user's microphone or sending audio to a provider.
@@ -374,6 +439,16 @@ function installFunctionalRelayMocks(scenario: FunctionalScenario) {
             if (event.type === "json") {
               this.onmessage?.({
                 data: JSON.stringify(event.message),
+              });
+              return;
+            }
+
+            if (event.type === "speech") {
+              const chunks = syntheticSpeechPcm(event.durationMs);
+              chunks.forEach((chunk, i) => {
+                setTimeout(() => {
+                  if (this.readyState !== 3) this.onmessage?.({ data: chunk });
+                }, i * 100);
               });
               return;
             }

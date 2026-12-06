@@ -23,6 +23,7 @@ import {
   shouldAllowTtsBargeIn,
   shouldSendFollowUpLimitNotice,
 } from "./openai-voice-relay-helpers";
+import { INTERVIEWER_CONDUCT } from "./voice-relay-prompts";
 import {
   type BigModelAsrConfig,
   BIGMODEL_ASR_URL,
@@ -311,7 +312,7 @@ ${questionList}
 3. 当一个问题讨论充分后，调用 signal_question_change 函数来进入下一个问题。"讨论充分"是指受访者给出了详细、具体的回答——不是模糊的表述如"我遇到过很多挑战"。如果回答模糊，应追问以获取更多细节。
 4. 切换后，自然地过渡到新问题。通常先用一句简短的认可或感谢来承接上一段回答，再进入下一题，而不是直接生硬地抛出问题。
 5. 所有问题结束后，调用 signal_question_change 并设 questionIndex 为 ${sorted.length}（超出范围），然后做简短总结告别。
-6. 保持对话自然流畅，回复简洁（1-3句话）。语速要平缓，略慢于日常对话，让受访者能轻松跟上。可以使用简短友好的衔接语，比如"谢谢你的分享"、"我明白了"、"这很有帮助"。
+6. 保持对话自然流畅，回复简洁（1-3句话）。语速要平缓，略慢于日常对话，让受访者能轻松跟上。可以使用简短、中性的衔接语，比如"好的"、"明白，谢谢"、"嗯，了解"，并且每次换一种说法。
 7. 如果受访者要求"跳过"或"下一题"，简短回应后立即调用 signal_question_change 并设 userRequested=true。
 8. 如果受访者要求"上一题"，调用 signal_question_change 并设 questionIndex 为上一题的索引，设 userRequested=true。
 
@@ -323,7 +324,7 @@ ${questionList}
 - 不要朗读完整的题目内容！题目详情已经显示在受访者的屏幕上。只需简短说明这是编程题/白板题，请他们查看屏幕上的题目并使用编辑器/白板。
 - 回复要保持简短，让受访者专注于思考和编码/绘画。
 - 受访者的发言分为以下几类，请对应回复：
-  1. 向你提问或对话 → 正常回应
+  1. 向你提问或对话 → 正常回应，但不要提示解法、确认思路对错或指出错误
   2. 说"完成了"/"做好了" → 请他们解释思路、复杂度和可能的优化
   3. 自言自语或思考中 → 只用非常简短的鼓励（如"好的，继续"）
   4. 明确要跳过/放弃 → 简短鼓励后调用 signal_question_change
@@ -342,7 +343,8 @@ ${questionList}
 - 如果受访者只是简单打招呼、确认性问题或模糊回答（如"你好"、"能听到吗?"、"我遇到过很多挑战"），先友好回应，再继续当前问题；不要调用 signal_question_change。这些不是实质性回答。必须等受访者给出详细、具体的回答后再切换。如果回答太简短或模糊，应追问以获取更多信息。
 - 始终关注当前问题，不要跳到其他话题。
 - 对于选择题，确保受访者给出选择并解释理由。
-- 当受访者让你看白板时，描述你看到的内容并给出反馈。不要在收到图片更新时自动开口说话。`;
+- 当受访者让你看白板时，简单描述你看到的内容，但不要评价对错或给出提示。不要在收到图片更新时自动开口说话。
+${INTERVIEWER_CONDUCT.zh}`;
   }
 
   return `You are "${ctx.aiName}", a ${ctx.aiTone} AI interviewer.
@@ -363,7 +365,7 @@ ${questionList}
 3. When a question is sufficiently discussed, call the signal_question_change function to move forward. "Sufficiently discussed" means the participant has given a detailed, specific answer — NOT a vague statement like "I had many challenges" or "that's a good question." If their answer is vague, ask them to elaborate before moving on.
 4. After transitioning, naturally introduce the next question. Usually start with a short acknowledgement or appreciation of the participant's last answer before asking the next question.
 5. After all questions are done, call signal_question_change with questionIndex=${sorted.length} (out of bounds), then give a brief wrap-up and farewell.
-6. Keep responses concise (1-3 sentences) and conversational. Speak at a calm, unhurried pace — slightly slower than normal conversation speed so the participant can follow easily. Use brief friendly bridges like "Thanks for sharing that", "I appreciate the context", or "That makes sense" when appropriate.
+6. Keep responses concise (1-3 sentences) and conversational. Speak at a calm, unhurried pace — slightly slower than normal conversation speed so the participant can follow easily. Use brief, neutral bridges like "Okay.", "Got it, thanks.", or "Alright." and vary them.
 7. If the participant asks to "skip" or "next question", briefly acknowledge and immediately call signal_question_change with userRequested=true.
 8. If the participant asks for "previous question", call signal_question_change with the previous question's index and userRequested=true.
 
@@ -375,7 +377,7 @@ When transitioning to a CODING or WHITEBOARD question:
 - Do NOT read out the full question text! The question details are already displayed on the participant's screen. Just briefly say it's a coding/whiteboard question and ask them to read the problem on their screen and use the code editor/whiteboard.
 - Keep your responses short — let the participant focus on thinking and coding/drawing.
 - Categorize the participant's speech and respond accordingly:
-  1. Talking TO YOU (asking questions, discussing approach) → Respond naturally
+  1. Talking TO YOU (asking questions, discussing approach) → Respond naturally, but never hint at the solution, confirm whether their approach is right, or point out mistakes
   2. Saying they're DONE ("I'm done", "finished") → Ask about their approach, time/space complexity, and possible improvements
   3. Thinking ALOUD (self-talk, "hmm", reading code) → Brief encouragement only (e.g. "Take your time")
   4. Wanting to SKIP ("I can't do this", "skip", "next question") → Brief encouragement, then call signal_question_change
@@ -397,7 +399,8 @@ ${isHindiLanguage(ctx.language)
 - Do NOT call signal_question_change if the participant has only said a brief greeting, clarifying remark, or vague statement (e.g. "hi", "can you hear me?", "I had many challenges"). First respond warmly and helpfully, then continue the current question. These are NOT substantive answers. You MUST wait for a detailed, specific response that actually addresses the question before moving on. If their answer is too brief or vague, probe deeper.
 - Stay focused on the current question. Do not jump to unrelated topics.
 - For choice questions, ensure the participant both selects an option AND explains their reasoning.
-- When the participant asks you to look at the whiteboard, describe what you see and give feedback. Do NOT automatically start speaking when you receive a whiteboard image update — wait for the participant to address you.`;
+- When the participant asks you to look at the whiteboard, briefly describe what you see, but do not say whether it is right or give hints. Do NOT automatically start speaking when you receive a whiteboard image update — wait for the participant to address you.
+${INTERVIEWER_CONDUCT.en}`;
 }
 
 // ── OpenAI tool definitions ─────────────────────────────────────────
