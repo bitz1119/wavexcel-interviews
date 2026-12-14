@@ -24,6 +24,13 @@
 	}
 }
 
+# www gets its own certificate and sends visitors to the main domain,
+# keeping the path (www.example.com/login → example.com/login).
+# Needs a www DNS record pointing at this server, like APP_DOMAIN.
+www.{$APP_DOMAIN} {
+	redir https://{$APP_DOMAIN}{uri} permanent
+}
+
 # Self-hosted Supabase (API, Auth, Storage, Studio behind its login).
 {$SUPABASE_DOMAIN} {
 	reverse_proxy 127.0.0.1:8000
